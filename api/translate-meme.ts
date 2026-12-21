@@ -6,6 +6,7 @@ import {
   composeTranslationPrompt,
   isTranslationLexicon,
 } from '../src/prompts/translationLexicon.default.js';
+import { GATEWAY_FALLBACK_HEADER } from '../src/lib/gatewayFallback.js';
 import { toAnthropicModelId } from '../src/lib/models.js';
 import { parsePromptVersion } from '../src/lib/promptVersion.js';
 
@@ -273,14 +274,19 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
   const openRouterKey = process.env.OPENROUTER_API_KEY;
   if (openRouterKey) {
-    const caller = makeOpenRouterCaller({
-      apiKey: openRouterKey,
-      userMessage,
-      memeImageUrl: typeof memeImageUrl === 'string' ? memeImageUrl : null,
-      systemPrompt,
-      selectedModel,
-      passMode,
-    });
+    const caller = withCreditFallback(
+      {
+        userMessage,
+        memeImageUrl: typeof memeImageUrl === 'string' ? memeImageUrl : null,
+        systemPrompt,
+        selectedModel,
+        passMode,
+      },
+      openRouterKey,
+      process.env.ANTHROPIC_API_KEY,
+      // A header, not a body field, so saved/recorded results stay unchanged.
+      () => res.setHeader(GATEWAY_FALLBACK_HEADER, 'anthropic'),
+    );
     return parseAndRoute(res, caller, userMessage, passMode, selectedModel, promptVersion);
   }
 
@@ -297,6 +303,61 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     passMode,
   });
   return parseAndRoute(res, caller, userMessage, passMode, selectedModel, promptVersion);
+}
+
+// ---------------------------------------------------------------------------
+// Out-of-credit fallback (app handler only)
+//
+// Lives outside makeOpenRouterCaller on purpose: the research harness shares
+// that transport and must never switch providers silently mid-run.
+// ---------------------------------------------------------------------------
+
+export class OpenRouterCreditError extends Error {}
+
+/**
+ * OpenRouter first; when it refuses for lack of credit (HTTP 402), send the
+ * same request to Anthropic directly. Only Claude models can switch: for any
+ * other vendor makeAnthropicCaller would substitute a different model, which
+ * would mislabel the result. Every other OpenRouter error passes through.
+ */
+function withCreditFallback(
+  opts: Omit<CallerOpts, 'apiKey'>,
+  openRouterKey: string,
+  anthropicKey: string | undefined,
+  onFallback: () => void,
+): (retryMessage?: string) => Promise<string> {
+  const viaOpenRouter = makeOpenRouterCaller({ ...opts, apiKey: openRouterKey });
+  let viaAnthropic: ((retryMessage?: string) => Promise<string>) | null = null;
+
+  return async (retryMessage?: string) => {
+    // Once switched, retries within this request stay on Anthropic.
+    if (viaAnthropic) return viaAnthropic(retryMessage);
+    try {
+      return await viaOpenRouter(retryMessage);
+    } catch (err) {
+      if (!(err instanceof OpenRouterCreditError)) throw err;
+      console.warn('OpenRouter refused for lack of credit:', err.message);
+
+      const topUp = 'Add credits at https://openrouter.ai/settings/credits, then try again.';
+      if (!toAnthropicModelId(opts.selectedModel).startsWith('claude-')) {
+        throw new Error(
+          `OpenRouter is out of credit, and ${opts.selectedModel} is only available through OpenRouter. ${topUp}`,
+        );
+      }
+      if (!anthropicKey) {
+        throw new Error(`OpenRouter is out of credit. ${topUp}`);
+      }
+      viaAnthropic = await makeAnthropicCaller({ ...opts, apiKey: anthropicKey });
+      try {
+        const text = await viaAnthropic(retryMessage);
+        onFallback();
+        return text;
+      } catch (fallbackErr) {
+        const reason = fallbackErr instanceof Error ? fallbackErr.message : String(fallbackErr);
+        throw new Error(`OpenRouter is out of credit, and the Anthropic fallback also failed: ${reason}`);
+      }
+    }
+  };
 }
 
 // ---------------------------------------------------------------------------
@@ -357,7 +418,8 @@ export function makeOpenRouterCaller(opts: CallerOpts): (retryMessage?: string) 
 
     if (!response.ok) {
       const errorText = await response.text();
-      throw new Error(`OpenRouter API error (${response.status}): ${errorText}`);
+      const message = `OpenRouter API error (${response.status}): ${errorText}`;
+      throw response.status === 402 ? new OpenRouterCreditError(message) : new Error(message);
     }
 
     const data = await response.json();
@@ -375,7 +437,7 @@ export function makeOpenRouterCaller(opts: CallerOpts): (retryMessage?: string) 
 }
 
 // ---------------------------------------------------------------------------
-// Transport: Anthropic native (legacy fallback when OPENROUTER_API_KEY unset)
+// Transport: Anthropic native (when OPENROUTER_API_KEY is unset or out of credit)
 // ---------------------------------------------------------------------------
 
 export async function makeAnthropicCaller(opts: CallerOpts): Promise<(retryMessage?: string) => Promise<string>> {

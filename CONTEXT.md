@@ -142,7 +142,7 @@ Translates a meme into a spatial operator that re-cuts a target cube. **Both v1 
 - v1 set (also used by Evolve): inversion, amplification, drift, reassignment, preservation, shuffle.
 - v2 additions: consolidation, erosion, reinforcement.
 
-**LLM gateway:** `api/translate-meme.ts` uses **OpenRouter** when `OPENROUTER_API_KEY` is set (default model `anthropic/claude-sonnet-4.6`), otherwise falls back to the Anthropic Messages API. The prompt is the artifact, not the model.
+**LLM gateway:** `api/translate-meme.ts` uses **OpenRouter** when `OPENROUTER_API_KEY` is set (default model `anthropic/claude-sonnet-4.6`), otherwise falls back to the Anthropic Messages API. **Out-of-credit fallback (2026-12-21):** when OpenRouter answers 402, the same request is sent to Anthropic directly (billed to that account) and the app shows a toast saying so. Claude models only — other vendors get a plain "out of credit" error. It lives in the API handler, not the shared transport, so research-harness runs never switch provider. The prompt is the artifact, not the model.
 
 **Prompts:** `src/prompts/pataphysical-translation-v2.md` (two-pass), `src/prompts/pataphysical-translation.md` (v1). **Editing the prompt is how you change behavior; code rarely needs to change.**
 
@@ -276,7 +276,7 @@ public/thumbnails/    Pre-rendered variation thumbnails
 | Variable | Purpose |
 |----------|---------|
 | `OPENROUTER_API_KEY` | Primary LLM gateway (default model `anthropic/claude-sonnet-4.6`). |
-| `ANTHROPIC_API_KEY` | Legacy fallback, used only when OpenRouter key is absent. |
+| `ANTHROPIC_API_KEY` | Encode's default path. Also the translation fallback: used when the OpenRouter key is absent, or when OpenRouter refuses a request for lack of credit (402; Claude models only). |
 | `VITE_MAP_CONTEXT_URL` | URL of the embedded map-context iframe (defaults to the Railway deployment). |
 | `VITE_FIREBASE_*` | Firebase Auth + Firestore + Storage config (Projects/Compositions/photos). Blank → feature hidden; a blank `VITE_FIREBASE_STORAGE_BUCKET` specifically disables full-res photo storage and falls back to thumbnails. |
 | `TRANSLATION_PASS_MODE` | Server-side default pass mode (`single` / `two_pass`); clients override per request. |

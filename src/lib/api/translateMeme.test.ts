@@ -14,6 +14,7 @@ vi.mock('../../store/useTranslationLexiconStore', () => ({
 import { translateMemeTwoPass } from './translateMeme';
 import { getDemoTranslation } from '../demo/bundle';
 import { isPresenterFallbackMode } from '../demo/demoMode';
+import { useToastStore } from '../../store/useToastStore';
 import { NETWORK_FALLBACK_TIMEOUT_MS } from './networkTimeout';
 
 const CANNED_RESULT = { pass1: {}, pass2: {} } as unknown as TwoPassTranslationResult;
@@ -120,5 +121,32 @@ describe('translateMemeTwoPass — network fallback (?presenting only)', () => {
       }),
     ).rejects.toThrow('Failed to fetch');
     expect(getDemoTranslation).not.toHaveBeenCalled();
+  });
+});
+
+describe('translateMemeTwoPass — OpenRouter out of credit', () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.mocked(isPresenterFallbackMode).mockReturnValue(false);
+    useToastStore.setState({ toasts: [] });
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+  const request = { memeDescription: 'm', locationTag: null, engagementLevel: 50, site_context: null };
+
+  it('shows one notice for a parallel batch served by the fallback', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () =>
+      new Response(JSON.stringify(CANNED_RESULT), { headers: { 'X-Gateway-Fallback': 'anthropic' } })));
+    await Promise.all(Array.from({ length: 6 }, () => translateMemeTwoPass(request)));
+    expect(useToastStore.getState().toasts).toHaveLength(1);
+  });
+
+  it('surfaces the plain server message without the JSON wrapper', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () =>
+      new Response(JSON.stringify({ error: 'OpenRouter is out of credit. Add credits.' }), { status: 500 })));
+    await expect(translateMemeTwoPass(request)).rejects.toThrow(/^OpenRouter is out of credit\. Add credits\.$/);
+    expect(useToastStore.getState().toasts).toHaveLength(0);
   });
 });
