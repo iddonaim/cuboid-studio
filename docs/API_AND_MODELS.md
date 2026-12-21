@@ -14,7 +14,7 @@ serverless functions. API keys never reach the browser.
 | | ② Encode (photo → assembly) | ③ Translate (meme → operator) |
 |---|---|---|
 | **Function** | `api/encode-space.ts` | `api/translate-meme.ts` |
-| **Service** | Anthropic API directly — always | **OpenRouter** when `OPENROUTER_API_KEY` is set; Anthropic API as fallback |
+| **Service** | Anthropic API directly — always | **OpenRouter** when `OPENROUTER_API_KEY` is set; Anthropic API as fallback (no key, or OpenRouter out of credit — Claude models only) |
 | **Model** | `claude-sonnet-4-6` (default, `ENCODE_MODEL`) | OpenRouter default: `anthropic/claude-sonnet-4.6` (`DEFAULT_MODEL`) · Anthropic fallback default: `claude-sonnet-4-6` |
 | **max_tokens** | 2000 | 2000 (two-pass) / 1000 (single) |
 | **Sampling params** | none sent | none sent |

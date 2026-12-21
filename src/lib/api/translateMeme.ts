@@ -4,7 +4,19 @@ import { useTranslationLexiconStore } from '../../store/useTranslationLexiconSto
 import { isDemoMode, isPresenterFallbackMode } from '../demo/demoMode';
 import { getDemoTranslation } from '../demo/bundle';
 import { isDemoRecordMode } from '../demo/recorder';
+import { GATEWAY_FALLBACK_HEADER } from '../gatewayFallback';
+import { useToastStore } from '../../store/useToastStore';
 import { NETWORK_FALLBACK_TIMEOUT_MS, fetchWithTimeout, isNetworkFailure } from './networkTimeout';
+
+const FALLBACK_NOTICE = 'OpenRouter is out of credit — using your Anthropic account instead.';
+
+/** Say so when a request was billed to the other account. Evolve sends its
+ *  candidates in parallel, so skip the notice if it is already on screen. */
+function announceGatewayFallback(response: Response): void {
+  if (!response.headers?.get(GATEWAY_FALLBACK_HEADER)) return;
+  const { toasts, showToast } = useToastStore.getState();
+  if (!toasts.some((t) => t.message === FALLBACK_NOTICE)) showToast(FALLBACK_NOTICE, 'info');
+}
 
 export interface TranslateMemeRequest {
   memeDescription: string;
@@ -140,8 +152,21 @@ export async function translateMemeTwoPass(req: TranslateMemeV2Request): Promise
         'the image itself (right-click the meme → "Copy image address"), then try again.',
       );
     }
+    // The server already words this one for people — show it without the
+    // status/JSON wrapper.
+    if (body.includes('OpenRouter is out of credit')) {
+      let message = body;
+      try {
+        message = JSON.parse(body).error ?? body;
+      } catch {
+        // Not JSON — show the text as it came.
+      }
+      throw new Error(message);
+    }
     throw new Error(`API error (${response.status}): ${body}`);
   }
+
+  announceGatewayFallback(response);
 
   const data = await response.json();
 

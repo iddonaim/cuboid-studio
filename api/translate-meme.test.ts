@@ -1,6 +1,6 @@
-import { describe, it, expect, vi } from 'vitest';
-import type { VercelResponse } from '@vercel/node';
-import { validateAndReturnSingle, validateAndReturnTwoPass, parseAndRoute } from './translate-meme';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import type { VercelRequest, VercelResponse } from '@vercel/node';
+import handler, { validateAndReturnSingle, validateAndReturnTwoPass, parseAndRoute } from './translate-meme';
 
 // A geometrically valid cutter shared across fixtures.
 const validCutter = {
@@ -230,5 +230,88 @@ describe('parseAndRoute', () => {
     expect(res.json).toHaveBeenCalledWith(expect.objectContaining({
       error: expect.stringContaining('Invalid operator'),
     }));
+  });
+});
+
+describe('handler — OpenRouter out-of-credit fallback', () => {
+  const OPENROUTER = 'https://openrouter.ai/api/v1/chat/completions';
+  const ANTHROPIC = 'https://api.anthropic.com/v1/messages';
+  const twoPassText = JSON.stringify([validPass1, validPass2]);
+  const reply = (status: number, body: unknown) => new Response(JSON.stringify(body), { status });
+  const anthropicOk = () => reply(200, { content: [{ type: 'text', text: twoPassText }], stop_reason: 'end_turn' });
+
+  function stubFetch(routes: Record<string, () => Response>) {
+    const mock = vi.fn(async (url: string, _init?: RequestInit) => routes[url]());
+    vi.stubGlobal('fetch', mock);
+    return mock;
+  }
+
+  async function run(model?: string) {
+    const res = fakeRes();
+    res.setHeader = vi.fn().mockReturnValue(res) as unknown as VercelResponse['setHeader'];
+    const req = { method: 'POST', body: { memeDescription: 'a meme', pass_mode: 'two_pass', model } };
+    await handler(req as unknown as VercelRequest, res);
+    return res;
+  }
+  const errorOf = (res: VercelResponse) => vi.mocked(res.json).mock.calls[0][0].error as string;
+
+  beforeEach(() => {
+    vi.stubEnv('OPENROUTER_API_KEY', 'or-key');
+    vi.stubEnv('ANTHROPIC_API_KEY', 'an-key');
+  });
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.unstubAllGlobals();
+  });
+
+  it('sends the same model and prompt to Anthropic on a 402 and flags the switch', async () => {
+    const mock = stubFetch({ [OPENROUTER]: () => reply(402, { error: {} }), [ANTHROPIC]: anthropicOk });
+    const res = await run('anthropic/claude-sonnet-4.6');
+
+    expect(res.status).toHaveBeenCalledWith(200);
+    expect(res.setHeader).toHaveBeenCalledWith('X-Gateway-Fallback', 'anthropic');
+    const [first, second] = mock.mock.calls.map((c) => JSON.parse(c[1]!.body as string));
+    expect(second.model).toBe('claude-sonnet-4-6');
+    expect(second.system).toBe(first.messages[0].content);
+  });
+
+  it('stays on Anthropic for retries within the same request', async () => {
+    let n = 0;
+    const mock = stubFetch({
+      [OPENROUTER]: () => reply(402, {}),
+      [ANTHROPIC]: () => (n++ === 0 ? reply(200, { content: [{ type: 'text', text: 'not json' }] }) : anthropicOk()),
+    });
+    const res = await run();
+
+    expect(res.status).toHaveBeenCalledWith(200);
+    expect(mock.mock.calls.map((c) => c[0])).toEqual([OPENROUTER, ANTHROPIC, ANTHROPIC]);
+  });
+
+  it('does not switch when OpenRouter works, or fails for another reason', async () => {
+    const ok = stubFetch({ [OPENROUTER]: () => reply(200, { choices: [{ message: { content: twoPassText } }] }) });
+    const okRes = await run();
+    expect(okRes.status).toHaveBeenCalledWith(200);
+    expect(okRes.setHeader).not.toHaveBeenCalled();
+    expect(ok).toHaveBeenCalledTimes(1);
+
+    const down = stubFetch({ [OPENROUTER]: () => reply(503, {}) });
+    expect(errorOf(await run())).toContain('OpenRouter API error (503)');
+    expect(down).toHaveBeenCalledTimes(1);
+  });
+
+  it('never substitutes Claude for a non-Claude model', async () => {
+    const mock = stubFetch({ [OPENROUTER]: () => reply(402, {}) });
+    expect(errorOf(await run('google/gemini-3.5-flash'))).toContain('only available through OpenRouter');
+    expect(mock).toHaveBeenCalledTimes(1);
+  });
+
+  it('explains itself when there is no Anthropic key, or Anthropic fails too', async () => {
+    stubFetch({ [OPENROUTER]: () => reply(402, {}), [ANTHROPIC]: () => reply(400, { error: 'low balance' }) });
+    const res = await run();
+    expect(errorOf(res)).toContain('Anthropic fallback also failed');
+    expect(res.setHeader).not.toHaveBeenCalled();
+
+    vi.stubEnv('ANTHROPIC_API_KEY', '');
+    expect(errorOf(await run())).toMatch(/^OpenRouter is out of credit\. Add credits/);
   });
 });
