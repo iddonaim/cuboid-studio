@@ -436,8 +436,9 @@ verified (at `5a99300`), neither of them on the sheet yet:
 
 Item 2 waits for one ruling: add an `evolve_export` node that names the
 harness as what it feeds (as `encode_export` names Grasshopper), or rule both
-out of scope. The
-same folder adds a where-it-runs aspect (which host each node runs on, with
-file:line sources) and `scripts/system-section/build.mjs` draws v7 plus that
-overlay as one page. `docs/SYSTEM-STRUCTURE.md` Layer 0 predates all three and
-omits OpenRouter and the poetiks hub.
+out of scope.
+
+The same folder adds a where-it-runs aspect (which host each node runs on,
+with file:line sources), and `scripts/system-section/build.mjs` draws v7 plus
+that overlay as one page. `docs/SYSTEM-STRUCTURE.md` Layer 0 predates both
+changes and omits OpenRouter and the poetiks hub.
