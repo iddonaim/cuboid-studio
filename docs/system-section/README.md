@@ -8,7 +8,7 @@ in this repo (`src/research/ontology.ts` records where).
 This folder holds two things that sit beside that file without changing it:
 
 - **`overlay.v8-candidate.json`** — the result of checking v7 against the code as it is today, the
-  three things that changed since, and one new aspect: where each node physically runs.
+  two things that changed since, and one new aspect: where each node physically runs.
 - **`../../scripts/system-section/build.mjs`** — draws v7 plus the overlay as one interactive
   page.
 
@@ -20,14 +20,27 @@ waits for Iddo.
 v7 states it was verified against cuboid-studio `5a99300` (2026-08-31). Checked against
 cuboid-studio `975c045`, map-context `529e161`, archthesis `28d67a9` and poetiks `f2fa618`:
 
-**All 41 nodes and 78 connections still describe the code.** Three things changed since. None
-contradicts the sheet; two ask for a ruling.
+**All 41 nodes and 78 connections still describe the code.** Two things changed since. Neither
+contradicts the sheet; one asks for a ruling.
 
 | | Changed | Effect on the sheet | Ruling needed |
 |---|---|---|---|
 | **P1** | Translation falls back to Anthropic direct when OpenRouter is out of credit (`0cada89`, 2026-12-21). Claude models only; announced in the app. | `llm_weights` already says "Anthropic direct or OpenRouter"; the fallback rule is not on it. Proposed: one added item, no node or connection change. | No |
-| **P2** | The Evolve panel gained "Export frozen state (research)" (`e644824`, 2026-08-31). It also reads meme documents straight from Firestore, from the browser. | Encode and Decode each have an export node; Evolution has none. Either add `evolve_export`, or rule it out of scope as research instrumentation. Drawn as a dashed ghost. | **Yes** |
-| **P3** | A research harness runs translation and the evolve step outside the app, from GitHub Actions, and writes to the shared database (2026-09-04 → 2026-10-11). | None: it observes the system, it is not a stage of it. Proposed: off the section, shown only on the where-it-runs aspect. | **Yes** (confirm) |
+| **P2** | A research harness now runs beside the app (2026-09-04 → 2026-10-11), and the Evolve panel gained "Export frozen state (research)" (`e644824`, 2026-08-31), which feeds it. | Encode and Decode each have an export node; Evolution has none, and the harness is nowhere on the sheet. One ruling — see below. Drawn as a dashed ghost. | **Yes** |
+
+**P2 in full.** The harness (`scripts/research`) is a command-line tool run by hand or from a
+manual GitHub Actions button, never by the app. It reuses the app's own translation and Evolve
+scoring code, stores every reply verbatim in the shared database, and exports each batch to the
+`research-data` branch. It runs two experiments: **E2** translates the meme corpus repeatedly
+against one fixed composition; **E3** replays one Evolve generation from a frozen state file. The
+Evolve panel's export button is what makes that file — so the export is the harness's only
+doorway inside the app, and it feeds E3 alone. The exports so far are all E2.
+
+The proposal follows what v7 already does in Encode, where `encode_export` names the Grasshopper
+link as an item and Grasshopper is not a node: add `evolve_export` with an item naming the harness
+as what its file feeds, and keep the harness itself off the section, on the where-it-runs aspect
+only. The alternative is to rule the export out of scope as research instrumentation, and the
+harness goes with it.
 
 Sources for each, line by line, are in the overlay under `audit.changes_since_v7`.
 
@@ -46,7 +59,8 @@ Not in v7. For every node, the overlay records where it runs or lives — the br
 function, a file shipped with the build, Railway, the Firebase project, a model provider, a
 public data service, the user's own machine — with the file and line it was read from. The page
 draws it as a tag on each node and as two rows under the section: the five places that run this
-project's code, and the four things they rely on, with the connections between them.
+project's code, and the four things they rely on, with the connections between them — among
+them the one hand-off from the app to the research harness (a state file, carried by hand).
 
 Three facts it makes visible that no earlier diagram showed:
 

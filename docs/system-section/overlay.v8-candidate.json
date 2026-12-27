@@ -13,7 +13,7 @@
     "method": "v7 records that it was verified against cuboid-studio 5a99300 (2026-08-31). The check here is (1) every commit on cuboid-studio main after 5a99300 read for effect on a node or edge; (2) 30 constants and identifiers quoted in v7 node items grepped at HEAD; (3) the two cross-system seams (iframe/postMessage, shared Firestore) re-grepped in map-context and archthesis at their HEADs. Files v7 cites that no later commit touched were not re-read line by line."
   },
   "audit": {
-    "result": "All 41 nodes and 78 edges of v7 still describe the code. Three things changed since; none contradicts v7, two ask for a ruling.",
+    "result": "All 41 nodes and 78 edges of v7 still describe the code. Two things changed since; neither contradicts v7, one asks for a ruling.",
     "changes_since_v7": [
       {
         "id": "P1",
@@ -40,41 +40,31 @@
       },
       {
         "id": "P2",
-        "date": "2026-08-31",
-        "commit": "cuboid-studio e644824",
-        "what": "The Evolve panel gained \"Export frozen state (research)\".",
-        "detail": "One button under the candidate list. It downloads the current generation as evolve-state-g<n>-<hash>.json, plus the active Site Context as a second file. To hash meme content it reads each referenced meme's raw document straight from the Firestore REST endpoint, from the browser — the only place the app reads `memes` without going through /api/fetch-memes.",
+        "date": "2026-08-31 → 2026-10-11",
+        "commit": "cuboid-studio e644824 (export) · 9772112 … 86e12d2 (harness)",
+        "what": "A research harness now runs beside the app, and the Evolve panel gained the export that feeds it.",
+        "detail": "The harness (scripts/research) is a command-line tool run by hand or from a manually dispatched GitHub Actions workflow, never by the app. It reuses the app's own translation transport and Evolve scoring, sends rounds through Anthropic's Message Batches API, writes every reply verbatim into research_records and research_batches in the shared Firestore, and commits each batch export to the research-data branch. It runs two experiments: E2 translates the meme corpus repeatedly against one fixed composition; E3 replays one Evolve generation from a frozen state file. The Evolve panel's \"Export frozen state (research)\" button is what makes that file — it downloads the current generation, plus the active Site Context as a second file, and to hash meme content it reads each referenced meme's raw document straight from Firestore, from the browser. So the export is the harness's only doorway inside the app, and it feeds E3 alone; E2 never passes through it. The exports on the research-data branch so far are all E2.",
         "touches": [
           "evolve_candidates",
           "meme_content",
           "o1"
         ],
-        "v7_effect": "v7 has an export node in Encode (encode_export) and in Decode (decode_export) and none in Evolution.",
-        "proposal": "Either (a) add a node evolve_export (evolve · deterministic · user), fed by evolve_candidates, meme_content and o1, and add it to the traceback track; or (b) rule it out of scope as research instrumentation, as research records already are (v7 changelog A06 cites them as \"a research RECORD, not a section node\"). Drawn on the sheet as a dashed ghost until ruled.",
+        "v7_effect": "v7 has an export node in Encode (encode_export) and in Decode (decode_export) and none in Evolution. The harness itself is nowhere on the sheet.",
+        "proposal": "One ruling, on the model v7 already uses for Encode, where encode_export names the Grasshopper link as an item and Grasshopper itself is not a node. (a) Add a node evolve_export (evolve · deterministic · user), fed by evolve_candidates, meme_content and o1, added to the traceback track, with an item naming the research harness as what its file feeds; the harness stays off the section and appears only on the where-it-runs aspect. Or (b) rule the export out of scope as research instrumentation — research records already are (v7 changelog A06: \"a research RECORD, not a section node\") — and the harness goes with it. Drawn on the sheet as a dashed ghost until ruled.",
         "needs_iddo": true,
         "source": [
           "src/components/evolution/EvolutionPanel.tsx:118,409 (handler, button)",
           "src/lib/evolution/exportFrozenState.ts:44,55 (exportFrozenEvolveState, fetchRawMemeFields)",
           "src/research/captureEvolveState.ts:1-20 (scope of the frozen state)",
-          "src/research/firestoreRest.ts:41-43 (direct REST read of memes/{id})"
-        ]
-      },
-      {
-        "id": "P3",
-        "date": "2026-09-04 → 2026-10-11",
-        "commit": "cuboid-studio 9772112 … 86e12d2",
-        "what": "A research harness now runs the translation and the evolve step outside the app.",
-        "detail": "scripts/research runs from the command line or from a manually dispatched GitHub Actions workflow. It reuses the app's own translation transport and evolve-step code, sends rounds through Anthropic's Message Batches API, writes research_records and research_batches into the shared Firestore, and commits each batch export to the research-data branch (which Vercel is told not to deploy). The Firestore rules for those two collections live in the archthesis repo.",
-        "touches": [],
-        "v7_effect": "Nothing on the sheet changes: the harness observes the system, it is not a stage of it.",
-        "proposal": "Keep it off the section; show it only on the where-it-runs aspect. Asking for confirmation because it is the one new thing that talks to both the model providers and the database.",
-        "needs_iddo": true,
-        "source": [
+          "src/research/firestoreRest.ts:41-43 (direct REST read of memes/{id})",
           ".github/workflows/research-batch.yml:1-37 (manual dispatch; export protocol)",
           "scripts/research/lib/translationCell.ts:31-32 (imports the app's callers)",
           "src/research/types.ts:33-34 (collection names)",
           "vercel.json (git.deploymentEnabled.research-data = false)",
-          "archthesis firestore.rules:30,38 (research_records, research_batches)"
+          "archthesis firestore.rules:30,38 (research_records, research_batches)",
+          "scripts/research/README.md:240-251 (E3 = frozen-state replay; capturing a state)",
+          "scripts/research/README.md:146-150 (E2 against a composition)",
+          "research-data branch: e2-base-001, e2-toy-001, e2-toy-002 (no E3 batch)"
         ]
       }
     ],
@@ -629,11 +619,13 @@
         "name": "research batch",
         "lines": [
           "Manual runs only · scripts/research",
+          "E2 translation · E3 Evolve replay",
           "Exports to the research-data branch"
         ],
         "runtimes": [],
         "source": [
-          ".github/workflows/research-batch.yml"
+          ".github/workflows/research-batch.yml",
+          "scripts/research/README.md"
         ]
       },
       {
@@ -764,6 +756,17 @@
         ]
       },
       {
+        "from": "h_vercel",
+        "to": "h_actions",
+        "label": "STATE FILE",
+        "kind": "file",
+        "note": "The frozen Evolve state: downloaded by hand from the Evolve panel and named in a batch config. A file hand-off, not a live connection.",
+        "source": [
+          "src/lib/evolution/exportFrozenState.ts:44",
+          "scripts/research/README.md:240-251"
+        ]
+      },
+      {
         "from": "h_railway",
         "to": "h_geo",
         "label": "HTTPS",
@@ -829,10 +832,11 @@
       {
         "from": "h_actions",
         "to": "h_firebase",
-        "label": "RECORDS",
+        "label": "READ / WRITE",
         "kind": "data",
-        "note": "",
+        "note": "Reads the meme corpus straight from the memes collection; writes research records, add-only.",
         "source": [
+          "scripts/research/README.md:207-211",
           "src/research/types.ts:33-34"
         ]
       },
@@ -869,6 +873,10 @@
           ],
           [
             "Reads raw meme documents straight from Firestore to hash them",
+            "fixed"
+          ],
+          [
+            "Feeds the research harness, which replays it as an Evolve step (E3); nothing returns to the app",
             "fixed"
           ]
         ],

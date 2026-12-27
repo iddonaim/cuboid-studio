@@ -244,7 +244,7 @@ const HA = 96, HB = 96, LANE = 68;
 const yA = stripY, yB = stripY + HA + LANE;
 const sx = (v) => colX0 + (v / 1796) * IW;
 const hostLayout = {
-  h_railway: [0, 300, yA], h_vercel: [384, 1100, yA], h_actions: [1124, 1340, yA], h_hosting: [1364, 1572, yA], h_hub: [1596, 1796, yA],
+  h_railway: [0, 300, yA], h_vercel: [384, 1100, yA], h_actions: [1184, 1384, yA], h_hosting: [1406, 1592, yA], h_hub: [1614, 1796, yA],
   h_geo: [0, 360, yB], h_local: [384, 664, yB], h_llm: [688, 1016, yB], h_firebase: [1040, 1796, yB],
 };
 svg.push(`<text x="${LEFT + 8}" y="${yA + 14}" font-family="${MONO}" font-size="9" fill="${MUTED}" letter-spacing="1">07</text>`);
@@ -262,8 +262,8 @@ for (const h of ov.deployment.hosts) {
 // seams first (under boxes)
 const seamGeom = {
   'h_railway>h_geo': { v: 150 }, 'h_vercel>h_geo': { from: 404, to: 330, lane: 0.62 }, 'h_vercel>h_local': { v: 524 },
-  'h_vercel>h_llm': { v: 852 }, 'h_vercel>h_firebase': { v: 1070, ly: 0.76 }, 'h_actions>h_llm': { from: 1150, to: 990, lane: 0.38, hop: 1070 },
-  'h_actions>h_firebase': { v: 1296 }, 'h_hosting>h_firebase': { v: 1468 },
+  'h_vercel>h_llm': { v: 852 }, 'h_vercel>h_firebase': { v: 1070, ly: 0.76 }, 'h_actions>h_llm': { from: 1206, to: 990, lane: 0.38, hop: 1070 },
+  'h_actions>h_firebase': { v: 1300, ly: 0.76 }, 'h_hosting>h_firebase': { v: 1500 },
 };
 const label = (cx, cy, text, anchor = 'middle') => {
   const w = text.length * 5.1 + 10;
@@ -275,12 +275,13 @@ for (const s of ov.deployment.seams) {
   const key = `${s.from}>${s.to}`;
   const two = s.kind === 'data' && /READ/.test(s.label);
   const attrs = `class="seam" data-a="${s.from}" data-b="${s.to}" fill="none" stroke="${INK}" stroke-width="1.1" marker-end="url(#ah-ink)"${two ? ' marker-start="url(#ah-ink)"' : ''}${s.kind === 'http' ? ' stroke-dasharray="5 4"' : ''}`;
-  if (s.kind === 'embed') {
-    const A = hostBox.h_railway, B = hostBox.h_vercel;
-    const x1 = A.x + A.w, x2 = B.x;
-    const toRailway = s.to === 'h_railway';
-    const y = yA + (toRailway ? 34 : 70);
-    seamOut.push(`<path class="seam" data-a="${s.from}" data-b="${s.to}" d="M${r1(toRailway ? x2 : x1)} ${y} L${r1(toRailway ? x1 + 1 : x2 - 1)} ${y}" fill="none" stroke="${INK}" stroke-width="1.1" stroke-dasharray="2 3" marker-end="url(#ah-ink)"/>`);
+  if (s.kind === 'embed' || s.kind === 'file') {
+    // A short horizontal link between two neighbours in the top row.
+    const A = hostBox[s.from], B = hostBox[s.to];
+    const ltr = A.x < B.x;
+    const x1 = ltr ? A.x + A.w : A.x, x2 = ltr ? B.x - 1 : B.x + B.w + 1;
+    const y = yA + ({ 'h_vercel>h_railway': 34, 'h_railway>h_vercel': 70 }[key] ?? 52);
+    seamOut.push(`<path class="seam" data-a="${s.from}" data-b="${s.to}" d="M${r1(x1)} ${y} L${r1(x2)} ${y}" fill="none" stroke="${INK}" stroke-width="1.1" stroke-dasharray="2 3" marker-end="url(#ah-ink)"/>`);
     seamOut.push(label((x1 + x2) / 2, y - 12, s.label));
     continue;
   }
