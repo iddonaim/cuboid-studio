@@ -1,0 +1,914 @@
+{
+  "meta": {
+    "title": "POETIKS system section — v8 candidate overlay",
+    "base": "poetiks_system_section_data_v7.json (Drive, Sebastian › brains/thesis/diagrams/production; meta.version \"Section data v7 — 2026-09-05\")",
+    "status": "CANDIDATE — nothing here is ruled. The overlay is additive: it renames, removes or re-bands no v7 node, edge, stage, band or actor id. The proposals under `proposed` wait for Iddo; the `deployment` block is a new aspect read from code.",
+    "written": "2026-12-27",
+    "checked_against": {
+      "cuboid-studio": "975c045 (main, 2026-12-21)",
+      "map-context": "529e161 (main, 2026-10-13)",
+      "archthesis": "28d67a9 (main, 2026-10-10)",
+      "poetiks": "f2fa618 (main, 2026-12-26)"
+    },
+    "method": "v7 records that it was verified against cuboid-studio 5a99300 (2026-08-31). The check here is (1) every commit on cuboid-studio main after 5a99300 read for effect on a node or edge; (2) 30 constants and identifiers quoted in v7 node items grepped at HEAD; (3) the two cross-system seams (iframe/postMessage, shared Firestore) re-grepped in map-context and archthesis at their HEADs. Files v7 cites that no later commit touched were not re-read line by line."
+  },
+  "audit": {
+    "result": "All 41 nodes and 78 edges of v7 still describe the code. Three things changed since; none contradicts v7, two ask for a ruling.",
+    "changes_since_v7": [
+      {
+        "id": "P1",
+        "date": "2026-12-21",
+        "commit": "cuboid-studio 0cada89",
+        "what": "Translation falls back to Anthropic direct when OpenRouter is out of credit.",
+        "detail": "OpenRouter stays first for translation. On HTTP 402 the same request is re-sent to Anthropic directly — Claude models only; any other vendor fails with a top-up message. The server marks the response with the header X-Gateway-Fallback and the app shows a notice. The research harness shares the transport but never falls back. Encode is unchanged: Anthropic direct by default, OpenRouter only when a request names a model.",
+        "touches": [
+          "llm_weights",
+          "llm_model",
+          "evolve_llm"
+        ],
+        "v7_effect": "No contradiction — llm_weights already reads \"model served by Anthropic direct or OpenRouter\". The fallback rule itself is not on the sheet.",
+        "proposal": "Add one item to llm_weights: \"Translation: OpenRouter first; out of credit → the same request to Anthropic direct (Claude models only), announced in-app\". No node, edge or id change.",
+        "needs_iddo": false,
+        "source": [
+          "api/translate-meme.ts:275-290 (transport selection, withCreditFallback call)",
+          "api/translate-meme.ts:315,323-360 (OpenRouterCreditError, withCreditFallback)",
+          "api/translate-meme.ts:422 (402 → OpenRouterCreditError)",
+          "src/lib/gatewayFallback.ts:6 (X-Gateway-Fallback)",
+          "src/lib/api/translateMeme.ts:15,169 (announceGatewayFallback)",
+          "api/encode-space.ts:121-131 (encode transport selection)"
+        ]
+      },
+      {
+        "id": "P2",
+        "date": "2026-08-31",
+        "commit": "cuboid-studio e644824",
+        "what": "The Evolve panel gained \"Export frozen state (research)\".",
+        "detail": "One button under the candidate list. It downloads the current generation as evolve-state-g<n>-<hash>.json, plus the active Site Context as a second file. To hash meme content it reads each referenced meme's raw document straight from the Firestore REST endpoint, from the browser — the only place the app reads `memes` without going through /api/fetch-memes.",
+        "touches": [
+          "evolve_candidates",
+          "meme_content",
+          "o1"
+        ],
+        "v7_effect": "v7 has an export node in Encode (encode_export) and in Decode (decode_export) and none in Evolution.",
+        "proposal": "Either (a) add a node evolve_export (evolve · deterministic · user), fed by evolve_candidates, meme_content and o1, and add it to the traceback track; or (b) rule it out of scope as research instrumentation, as research records already are (v7 changelog A06 cites them as \"a research RECORD, not a section node\"). Drawn on the sheet as a dashed ghost until ruled.",
+        "needs_iddo": true,
+        "source": [
+          "src/components/evolution/EvolutionPanel.tsx:118,409 (handler, button)",
+          "src/lib/evolution/exportFrozenState.ts:44,55 (exportFrozenEvolveState, fetchRawMemeFields)",
+          "src/research/captureEvolveState.ts:1-20 (scope of the frozen state)",
+          "src/research/firestoreRest.ts:41-43 (direct REST read of memes/{id})"
+        ]
+      },
+      {
+        "id": "P3",
+        "date": "2026-09-04 → 2026-10-11",
+        "commit": "cuboid-studio 9772112 … 86e12d2",
+        "what": "A research harness now runs the translation and the evolve step outside the app.",
+        "detail": "scripts/research runs from the command line or from a manually dispatched GitHub Actions workflow. It reuses the app's own translation transport and evolve-step code, sends rounds through Anthropic's Message Batches API, writes research_records and research_batches into the shared Firestore, and commits each batch export to the research-data branch (which Vercel is told not to deploy). The Firestore rules for those two collections live in the archthesis repo.",
+        "touches": [],
+        "v7_effect": "Nothing on the sheet changes: the harness observes the system, it is not a stage of it.",
+        "proposal": "Keep it off the section; show it only on the where-it-runs aspect. Asking for confirmation because it is the one new thing that talks to both the model providers and the database.",
+        "needs_iddo": true,
+        "source": [
+          ".github/workflows/research-batch.yml:1-37 (manual dispatch; export protocol)",
+          "scripts/research/lib/translationCell.ts:31-32 (imports the app's callers)",
+          "src/research/types.ts:33-34 (collection names)",
+          "vercel.json (git.deploymentEnabled.research-data = false)",
+          "archthesis firestore.rules:30,38 (research_records, research_batches)"
+        ]
+      }
+    ],
+    "checked_no_change": [
+      "map-context swapped its basemap from CARTO to OpenStreetMap tiles (985f997, 2026-10-12). v7 names no basemap, so no item changes. The postMessage contract (analysis-complete, analysis-reset) is unchanged at launcher.js:219,592,810.",
+      "archthesis: the only code-level change since the structure record is the Firestore rules for the two research collections (a95dc79). The meme write at src/hooks/usePublishMeme.ts:156 is unchanged.",
+      "cuboid-studio api/fetch-memes.ts was refactored (constants moved to src/research/firestoreRest.ts); the query and response are unchanged.",
+      "30 constants quoted in v7 items match HEAD, among them: ENCODE_MODEL default claude-sonnet-4-6 (api/encode-space.ts:11); TRANSLATION_MODEL default anthropic/claude-sonnet-4.6 (api/translate-meme.ts:34); max_tokens 4096 (encode-space.ts:17, translate-meme.ts:43); MODEL_LAB_ENABLED = false (src/lib/modelLab.ts:22); population 2–12, default 6 (EvolutionPanel.tsx:427-428, useEvolutionStore.ts:118); least-compressed target (useEvolutionStore.ts:121); compressibility weights .3/.3/.2/.2 (compressibility.ts:152-155); origin tags (useEvolutionStore.ts:429, useMemeStore.ts:527); MAX_UNDERLAYS 4 (useDecodeStore.ts:67); SNAP_RADIUS 20 and tile 120 (snapUtils.ts:4-5); PNG pixel ratio 3 (DecodeCanvas.tsx:632); MAX_CAPTURES 20 (CaptureButton.tsx:21); cuboid:activeSiteContext (storage/siteContext.ts:9); 70 glyphs in public/2d."
+    ],
+    "not_checked": [
+      "Whether the deployed apps run the commits named above (the check reads repositories, not the live sites).",
+      "Environment variables as actually set in Vercel and Railway — the defaults in code are what is cited.",
+      "v7's 149 board components and 276 board edges (the Miro-side record); only nodes, edges, routes and tracks were checked.",
+      "The Hebrew titles."
+    ]
+  },
+  "deployment": {
+    "note": "Where each v7 node physically runs or lives. Read from code at the commits above. The first runtime listed is the one the node is coloured by.",
+    "runtimes": [
+      {
+        "id": "browser",
+        "title": "Cuboid Studio in the browser",
+        "color": "#DCE8F8"
+      },
+      {
+        "id": "function",
+        "title": "Vercel function (cuboid-studio api/)",
+        "color": "#B9CFF1"
+      },
+      {
+        "id": "repo",
+        "title": "Authored file or setting shipped with the build",
+        "color": "#ECE9E0"
+      },
+      {
+        "id": "storage",
+        "title": "Browser storage / the user's own machine",
+        "color": "#E2E2E2"
+      },
+      {
+        "id": "railway",
+        "title": "map-context on Railway",
+        "color": "#E5DCF7"
+      },
+      {
+        "id": "firebase",
+        "title": "Firebase project (Hosting · Firestore · Storage · Auth)",
+        "color": "#FBDFA8"
+      },
+      {
+        "id": "provider",
+        "title": "Model provider (Anthropic · OpenRouter)",
+        "color": "#C5E8E2"
+      },
+      {
+        "id": "geo",
+        "title": "Public geo & planning services",
+        "color": "#FFEFB3"
+      }
+    ],
+    "node_runtime": {
+      "map_choices": {
+        "runs": [
+          "railway",
+          "browser"
+        ],
+        "tag": "MAP PAGE + BROWSER",
+        "note": "Picked in the map-context page embedded in the Map tab, and in Cuboid's own map panel (address search, pin, radius).",
+        "source": [
+          "map-context launcher.js:163,183,286",
+          "src/components/map/MapPanel.tsx:224,260"
+        ]
+      },
+      "map_config": {
+        "runs": [
+          "repo"
+        ],
+        "tag": "REPO SETTINGS",
+        "note": "Defaults and bounds are written in the map-context code and Cuboid's map components.",
+        "source": [
+          "map-context launcher.js",
+          "src/components/map/MapContextCanvas.tsx:68"
+        ]
+      },
+      "geodata": {
+        "runs": [
+          "railway"
+        ],
+        "tag": "FETCHED ON RAILWAY",
+        "note": "map-context's server requests the layers and hands them to its page.",
+        "source": [
+          "map-context index.js:391-392,1056,1494"
+        ]
+      },
+      "map_engine": {
+        "runs": [
+          "railway"
+        ],
+        "tag": "RAILWAY + ITS PAGE",
+        "note": "Geocoding, layer requests and schema assembly run on the server; the 2D/3D view and the SVG/OBJ export run in the map-context page.",
+        "source": [
+          "map-context launcher.js:183",
+          "map-context index.js:2562-2571,3054-3075"
+        ]
+      },
+      "site_adapter": {
+        "runs": [
+          "browser"
+        ],
+        "tag": "BROWSER",
+        "note": "Cuboid receives the posted analysis and distils it.",
+        "source": [
+          "src/components/map/MapContextCanvas.tsx:59,141"
+        ]
+      },
+      "o1": {
+        "runs": [
+          "storage",
+          "firebase"
+        ],
+        "tag": "LOCALSTORAGE + FIRESTORE",
+        "note": "One live key in the browser; a snapshot is written into the Site document when signed in.",
+        "source": [
+          "src/lib/storage/siteContext.ts:9",
+          "src/lib/projects/firestore.ts:117"
+        ]
+      },
+      "internet": {
+        "runs": [
+          "geo"
+        ],
+        "tag": "PUBLIC SERVICES",
+        "note": "Nominatim, Overpass, elevation APIs, OpenStreetMap tiles.",
+        "source": [
+          "map-context index.js:34,63-64,1494,2197",
+          "api/geocode.ts",
+          "api/fetch-context-pois.ts"
+        ]
+      },
+      "gis": {
+        "runs": [
+          "geo"
+        ],
+        "tag": "PUBLIC SERVICES",
+        "note": "GovMap, Tel Aviv GIS, data.gov.il, land.gov.il, iplan.",
+        "source": [
+          "map-context index.js:391-392,654-655,1056"
+        ]
+      },
+      "o1_input": {
+        "runs": [
+          "browser"
+        ],
+        "tag": "BROWSER",
+        "note": "Read from the same localStorage key by the Encode store.",
+        "source": [
+          "src/lib/storage/siteContext.ts:9"
+        ]
+      },
+      "image_input": {
+        "runs": [
+          "browser"
+        ],
+        "tag": "BROWSER",
+        "note": "Photos are resized in the browser before upload.",
+        "source": [
+          "src/lib/encoding/resizeImageToBase64.ts:2-5"
+        ]
+      },
+      "encode_mode": {
+        "runs": [
+          "browser"
+        ],
+        "tag": "BROWSER",
+        "note": "",
+        "source": [
+          "src/store/useEncodingStore.ts"
+        ]
+      },
+      "assembly_editor": {
+        "runs": [
+          "browser"
+        ],
+        "tag": "BROWSER",
+        "note": "",
+        "source": [
+          "src/store/useBuilderStore.ts"
+        ]
+      },
+      "encode_prompt": {
+        "runs": [
+          "repo",
+          "function",
+          "firebase"
+        ],
+        "tag": "REPO FILE + LEXICON",
+        "note": "The grammar ships with the build; the active lexicon comes from the browser or the `lexicons` collection; the two are composed on the server per request.",
+        "source": [
+          "api/encode-space.ts:101,489",
+          "src/prompts/lexicon.default.ts",
+          "src/lib/projects/lexiconFirestore.ts:67"
+        ]
+      },
+      "llm_weights": {
+        "runs": [
+          "repo"
+        ],
+        "tag": "VERCEL SETTING",
+        "note": "Environment variables on the Vercel project, with defaults in code.",
+        "source": [
+          "api/encode-space.ts:11",
+          "api/translate-meme.ts:34"
+        ]
+      },
+      "encode_llm": {
+        "runs": [
+          "provider",
+          "function"
+        ],
+        "tag": "PROVIDER, VIA FUNCTION",
+        "note": "Called from api/encode-space; Anthropic direct unless the request names a model.",
+        "source": [
+          "api/encode-space.ts:121-131,373"
+        ]
+      },
+      "encode_reading": {
+        "runs": [
+          "function",
+          "browser"
+        ],
+        "tag": "FUNCTION → BROWSER",
+        "note": "Sanitised on the server, held in the Encode store.",
+        "source": [
+          "api/encode-space.ts",
+          "src/store/useEncodingStore.ts"
+        ]
+      },
+      "cube_json": {
+        "runs": [
+          "function",
+          "browser"
+        ],
+        "tag": "FUNCTION → BROWSER",
+        "note": "",
+        "source": [
+          "api/encode-space.ts"
+        ]
+      },
+      "encode_engine": {
+        "runs": [
+          "function",
+          "browser"
+        ],
+        "tag": "FUNCTION + BROWSER",
+        "note": "Prompt assembly, parsing and retry on the server; grid snap, collisions and geometry in the browser.",
+        "source": [
+          "api/encode-space.ts:101",
+          "src/store/useEncodingStore.ts:53"
+        ]
+      },
+      "o2": {
+        "runs": [
+          "browser"
+        ],
+        "tag": "BROWSER STATE",
+        "note": "The one placedCubes array in memory.",
+        "source": [
+          "src/store/useBuilderStore.ts"
+        ]
+      },
+      "o3": {
+        "runs": [
+          "browser"
+        ],
+        "tag": "BROWSER STATE",
+        "note": "",
+        "source": [
+          "src/store/useBuilderStore.ts"
+        ]
+      },
+      "o4": {
+        "runs": [
+          "browser"
+        ],
+        "tag": "BROWSER STATE",
+        "note": "",
+        "source": [
+          "src/store/useBuilderStore.ts"
+        ]
+      },
+      "llm_model": {
+        "runs": [
+          "provider"
+        ],
+        "tag": "ANTHROPIC · OPENROUTER",
+        "note": "",
+        "source": [
+          "api/encode-space.ts:323,373",
+          "api/translate-meme.ts:399,484"
+        ]
+      },
+      "encode_export": {
+        "runs": [
+          "browser",
+          "firebase",
+          "storage"
+        ],
+        "tag": "BROWSER → CLOUD · LOCAL",
+        "note": "Downloads and saved states stay on the user's machine; project saves go to Firestore (photos to Storage); the Grasshopper link posts to a bridge on localhost:9876.",
+        "source": [
+          "src/lib/savedStates.ts:17",
+          "src/lib/projects/firestore.ts:134",
+          "src/lib/projects/photoStorage.ts:37,81",
+          "src/lib/export/liveLinkClient.ts:23"
+        ]
+      },
+      "meme_content": {
+        "runs": [
+          "firebase",
+          "function"
+        ],
+        "tag": "FIRESTORE, VIA FUNCTION",
+        "note": "Read from the `memes` collection by api/fetch-memes over Firestore REST.",
+        "source": [
+          "api/fetch-memes.ts",
+          "src/components/meme/ArchthesisBrowser.tsx:59"
+        ]
+      },
+      "evolve_selection": {
+        "runs": [
+          "browser"
+        ],
+        "tag": "BROWSER",
+        "note": "",
+        "source": [
+          "src/store/useEvolutionStore.ts",
+          "src/store/useMemeStore.ts"
+        ]
+      },
+      "current_composition": {
+        "runs": [
+          "browser"
+        ],
+        "tag": "BROWSER STATE",
+        "note": "",
+        "source": [
+          "src/store/useBuilderStore.ts"
+        ]
+      },
+      "evolve_prompt": {
+        "runs": [
+          "repo",
+          "function",
+          "firebase"
+        ],
+        "tag": "REPO FILE + LEXICON",
+        "note": "The translation prompt ships with the build; the translation lexicon comes from the browser or `translationLexicons`; composed on the server.",
+        "source": [
+          "api/translate-meme.ts:270",
+          "src/lib/projects/translationLexiconFirestore.ts:62"
+        ]
+      },
+      "evolve_llm": {
+        "runs": [
+          "provider",
+          "function"
+        ],
+        "tag": "PROVIDER, VIA FUNCTION",
+        "note": "Called from api/translate-meme; OpenRouter first, Anthropic on fallback.",
+        "source": [
+          "api/translate-meme.ts:275-290,399,484"
+        ]
+      },
+      "cutter": {
+        "runs": [
+          "function",
+          "browser"
+        ],
+        "tag": "FUNCTION → BROWSER",
+        "note": "Pass 2 is split out of the one response on the server; sliders re-apply it in the browser.",
+        "source": [
+          "api/translate-meme.ts:114"
+        ]
+      },
+      "evolve_candidates": {
+        "runs": [
+          "browser"
+        ],
+        "tag": "BROWSER",
+        "note": "Candidates are requested in parallel from the browser and scored there.",
+        "source": [
+          "src/store/useEvolutionStore.ts:260,306",
+          "src/lib/evolution/compressibility.ts:152-155"
+        ]
+      },
+      "evolve_engine": {
+        "runs": [
+          "browser"
+        ],
+        "tag": "BROWSER",
+        "note": "The boolean cut runs in the browser.",
+        "source": [
+          "src/lib/operators/applyOperator.ts:169",
+          "src/lib/cube/csgUtils.ts:131"
+        ]
+      },
+      "o5": {
+        "runs": [
+          "browser"
+        ],
+        "tag": "BROWSER STATE",
+        "note": "",
+        "source": [
+          "src/store/useMemeStore.ts:527"
+        ]
+      },
+      "o6": {
+        "runs": [
+          "browser"
+        ],
+        "tag": "BROWSER STATE",
+        "note": "",
+        "source": [
+          "src/store/useEvolutionStore.ts"
+        ]
+      },
+      "o7": {
+        "runs": [
+          "browser"
+        ],
+        "tag": "BROWSER STATE",
+        "note": "",
+        "source": [
+          "src/store/useEvolutionStore.ts:429"
+        ]
+      },
+      "meme_platform": {
+        "runs": [
+          "firebase"
+        ],
+        "tag": "FIREBASE HOSTING",
+        "note": "archthesis, served at memes.iddonaim.com; writes memes to Firestore and their images to Storage.",
+        "source": [
+          "archthesis firebase.json",
+          "archthesis src/hooks/usePublishMeme.ts:156",
+          "archthesis README.md:6"
+        ]
+      },
+      "decode_selector": {
+        "runs": [
+          "browser"
+        ],
+        "tag": "BROWSER",
+        "note": "",
+        "source": [
+          "src/components/decode/DecodePanel.tsx"
+        ]
+      },
+      "decode_rules": {
+        "runs": [
+          "repo"
+        ],
+        "tag": "STATIC FILES",
+        "note": "70 SVG glyphs and the snap-point table ship with the build.",
+        "source": [
+          "public/2d/",
+          "src/lib/decode/snapPoints.ts:1"
+        ]
+      },
+      "decode_parameters": {
+        "runs": [
+          "browser"
+        ],
+        "tag": "BROWSER",
+        "note": "",
+        "source": [
+          "src/store/useDecodeStore.ts:67"
+        ]
+      },
+      "decode_engine": {
+        "runs": [
+          "browser"
+        ],
+        "tag": "BROWSER",
+        "note": "",
+        "source": [
+          "src/lib/decode/snapUtils.ts:4-5"
+        ]
+      },
+      "decode_export": {
+        "runs": [
+          "browser"
+        ],
+        "tag": "BROWSER → DOWNLOAD",
+        "note": "",
+        "source": [
+          "src/lib/decode/decodeDxfExport.ts:140",
+          "src/components/decode/DecodeCanvas.tsx:632"
+        ]
+      },
+      "o8": {
+        "runs": [
+          "browser"
+        ],
+        "tag": "BROWSER STATE",
+        "note": "",
+        "source": [
+          "src/store/useDecodeStore.ts"
+        ]
+      }
+    },
+    "hosts": [
+      {
+        "id": "h_railway",
+        "title": "Railway",
+        "name": "map-context",
+        "lines": [
+          "Node / Express server + the page it serves",
+          "repo iddonaim/map-context"
+        ],
+        "runtimes": [
+          "railway"
+        ],
+        "source": [
+          "src/components/map/MapContextCanvas.tsx:17",
+          "map-context package.json"
+        ]
+      },
+      {
+        "id": "h_vercel",
+        "title": "Vercel",
+        "name": "cuboid-studio",
+        "lines": [
+          "Browser app (React · Three.js) + 6 functions:",
+          "encode-space · translate-meme · fetch-memes ·",
+          "fetch-meme-by-id · geocode · fetch-context-pois",
+          "cuboidstudio.vercel.app · repo iddonaim/cuboid-studio"
+        ],
+        "runtimes": [
+          "browser",
+          "function",
+          "repo"
+        ],
+        "source": [
+          "vercel.json",
+          "api/"
+        ]
+      },
+      {
+        "id": "h_actions",
+        "title": "GitHub Actions",
+        "name": "research batch",
+        "lines": [
+          "Manual runs only · scripts/research",
+          "Exports to the research-data branch"
+        ],
+        "runtimes": [],
+        "source": [
+          ".github/workflows/research-batch.yml"
+        ]
+      },
+      {
+        "id": "h_hosting",
+        "title": "Firebase Hosting",
+        "name": "archthesis",
+        "lines": [
+          "The meme platform",
+          "memes.iddonaim.com",
+          "repo iddonaim/archthesis"
+        ],
+        "runtimes": [
+          "firebase"
+        ],
+        "source": [
+          "archthesis firebase.json",
+          "archthesis README.md:6"
+        ]
+      },
+      {
+        "id": "h_hub",
+        "title": "Vercel",
+        "name": "poetiks hub",
+        "lines": [
+          "The public site",
+          "poetiks.iddonaim.com",
+          "Links to the apps; shares no data",
+          "Ask → OpenAI + Vercel Blob"
+        ],
+        "runtimes": [],
+        "source": [
+          "poetiks vercel.json",
+          "poetiks CONTEXT.md",
+          "poetiks api/ask.mjs"
+        ]
+      },
+      {
+        "id": "h_geo",
+        "title": "Public services",
+        "name": "geo & planning data",
+        "lines": [
+          "Nominatim · Overpass · OSM tiles · elevation",
+          "GovMap · iplan · land.gov.il · data.gov.il · TLV GIS"
+        ],
+        "runtimes": [
+          "geo"
+        ],
+        "source": [
+          "map-context index.js",
+          "api/geocode.ts",
+          "api/fetch-context-pois.ts"
+        ]
+      },
+      {
+        "id": "h_local",
+        "title": "The user's machine",
+        "name": "browser storage",
+        "lines": [
+          "localStorage: site context · saved states",
+          "Grasshopper bridge on localhost:9876"
+        ],
+        "runtimes": [
+          "storage"
+        ],
+        "source": [
+          "src/lib/storage/siteContext.ts:9",
+          "src/lib/savedStates.ts:17",
+          "src/lib/export/liveLinkClient.ts:23"
+        ]
+      },
+      {
+        "id": "h_llm",
+        "title": "Model providers",
+        "name": "Anthropic · OpenRouter",
+        "lines": [
+          "Encode: Anthropic direct",
+          "Translation: OpenRouter, Anthropic on fallback",
+          "Research batches: Anthropic"
+        ],
+        "runtimes": [
+          "provider"
+        ],
+        "source": [
+          "api/encode-space.ts:121-131",
+          "api/translate-meme.ts:275-290"
+        ]
+      },
+      {
+        "id": "h_firebase",
+        "title": "Firebase project",
+        "name": "one shared database",
+        "lines": [
+          "Firestore: memes · projects › sites › compositions ·",
+          "lexicons · translationLexicons · research_records",
+          "Storage: meme images · encode photos",
+          "Auth: email + password · rules kept in archthesis"
+        ],
+        "runtimes": [
+          "firebase"
+        ],
+        "source": [
+          "archthesis firestore.rules:30-145",
+          "archthesis storage.rules:16",
+          "src/lib/firebase.ts:41-53",
+          "src/lib/projects/firestore.ts:39-143"
+        ]
+      }
+    ],
+    "seams": [
+      {
+        "from": "h_vercel",
+        "to": "h_railway",
+        "label": "IFRAME",
+        "kind": "embed",
+        "note": "Cuboid embeds map-context and boots it with URL parameters.",
+        "source": [
+          "src/components/map/MapContextCanvas.tsx:17,97"
+        ]
+      },
+      {
+        "from": "h_railway",
+        "to": "h_vercel",
+        "label": "POSTMESSAGE",
+        "kind": "embed",
+        "note": "analysis-complete · analysis-reset.",
+        "source": [
+          "map-context launcher.js:219,592,810"
+        ]
+      },
+      {
+        "from": "h_railway",
+        "to": "h_geo",
+        "label": "HTTPS",
+        "kind": "http",
+        "note": "",
+        "source": [
+          "map-context index.js"
+        ]
+      },
+      {
+        "from": "h_vercel",
+        "to": "h_geo",
+        "label": "HTTPS",
+        "kind": "http",
+        "note": "Two functions call Nominatim and Overpass for Cuboid's own map panel.",
+        "source": [
+          "api/geocode.ts",
+          "api/fetch-context-pois.ts"
+        ]
+      },
+      {
+        "from": "h_vercel",
+        "to": "h_local",
+        "label": "READ / WRITE",
+        "kind": "data",
+        "note": "",
+        "source": [
+          "src/lib/storage/siteContext.ts:9"
+        ]
+      },
+      {
+        "from": "h_vercel",
+        "to": "h_llm",
+        "label": "HTTPS",
+        "kind": "http",
+        "note": "From the two model functions only; keys never reach the browser.",
+        "source": [
+          "api/encode-space.ts:125-126",
+          "api/translate-meme.ts:275,286"
+        ]
+      },
+      {
+        "from": "h_vercel",
+        "to": "h_firebase",
+        "label": "READ / WRITE",
+        "kind": "data",
+        "note": "Browser SDK for the user's own projects and lexicons; Firestore REST for reading memes.",
+        "source": [
+          "src/lib/projects/firestore.ts:39-143",
+          "api/fetch-memes.ts"
+        ]
+      },
+      {
+        "from": "h_actions",
+        "to": "h_llm",
+        "label": "BATCHES",
+        "kind": "http",
+        "note": "",
+        "source": [
+          "scripts/research/lib/anthropicBatch.ts"
+        ]
+      },
+      {
+        "from": "h_actions",
+        "to": "h_firebase",
+        "label": "RECORDS",
+        "kind": "data",
+        "note": "",
+        "source": [
+          "src/research/types.ts:33-34"
+        ]
+      },
+      {
+        "from": "h_hosting",
+        "to": "h_firebase",
+        "label": "WRITES MEMES",
+        "kind": "data",
+        "note": "",
+        "source": [
+          "archthesis src/hooks/usePublishMeme.ts:124-156"
+        ]
+      }
+    ]
+  },
+  "proposed": {
+    "ghost_nodes": [
+      {
+        "id": "evolve_export",
+        "title": "FROZEN-STATE EXPORT",
+        "stage": "evolve",
+        "band": "deterministic",
+        "actor": "user",
+        "proposal": "P2",
+        "tag": "BROWSER → DOWNLOAD",
+        "items": [
+          [
+            "Current generation as a replayable state file",
+            "variable"
+          ],
+          [
+            "Site Context as a second file when a site is active",
+            "fixed"
+          ],
+          [
+            "Reads raw meme documents straight from Firestore to hash them",
+            "fixed"
+          ]
+        ],
+        "edges": [
+          [
+            "evolve_candidates",
+            "evolve_export",
+            "delivers the current generation",
+            "architect"
+          ],
+          [
+            "meme_content",
+            "evolve_export",
+            "supplies raw meme documents for hashing",
+            "architect"
+          ],
+          [
+            "o1",
+            "evolve_export",
+            "supplies the active Site Context",
+            "architect"
+          ],
+          [
+            "actor_user",
+            "evolve_export",
+            "triggers the export",
+            "user"
+          ]
+        ]
+      }
+    ],
+    "item_additions": [
+      {
+        "node": "llm_weights",
+        "proposal": "P1",
+        "item": [
+          "Translation: OpenRouter first; out of credit → the same request to Anthropic direct (Claude models only), announced in-app",
+          "fixed"
+        ]
+      }
+    ]
+  }
+}
