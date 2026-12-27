@@ -58,8 +58,12 @@ const touched = new Set(ov.audit.changes_since_v7.flatMap((c) => c.touches));
 for (const g of ghosts) touched.add(g.id);
 
 // ---------------------------------------------------------------- layout
-const NW = 140, NH = 68, GAP = 16, PAD = 18;
-const LEFT = 20, GUT = 150, TITLE_H = 78, HEAD_H = 58, ROW_H = 110;
+// The drawing follows the v7 plate: white paper, hairlines, colour for the
+// actor only, three frames (box holds, stadium runs, circle is an output),
+// right-angle connectors.
+const NW = 140, NH = 64, GAP = 24, PAD = 22;
+const LEFT = 24, GUT = 140, TITLE_H = 96, HEAD_H = 64, ROW_H = 128, TOPPAD = 44, LANE = 4;
+const OUT_R = 22, OUT_H = 76; // output circle radius; height it occupies with its caption
 const colX0 = LEFT + GUT;
 const cellNodes = (st, bd) => nodes.filter((n) => n.stage === st && n.band === bd).sort((a, b) => a.slot - b.slot);
 
@@ -76,7 +80,8 @@ const IW = colX1 - colX0;
 const W = colX1 + LEFT;
 const headY = TITLE_H;
 const bandsY = headY + HEAD_H;
-const bandsBottom = bandsY + bands.length * ROW_H;
+const rowTop = (r) => bandsY + TOPPAD + r * ROW_H;
+const bandsBottom = rowTop(bands.length - 1) + NH + 50;
 
 bands.forEach((bd, bi) => {
   for (const col of cols) {
@@ -84,59 +89,127 @@ bands.forEach((bd, bi) => {
     list.forEach((n, i) => {
       n.cx = col.cx + (i - (list.length - 1) / 2) * (NW + GAP);
       n.x = n.cx - NW / 2;
-      n.y = bandsY + bi * ROW_H + (ROW_H - NH) / 2;
-      n.cy = n.y + NH / 2;
+      n.y = rowTop(bi);
       n.row = bi;
+      n.shape = n.solid === 'sphere' ? 'circle' : n.solid === 'cylinder' ? 'stadium' : 'box';
+      n.h = n.shape === 'circle' ? OUT_R * 2 : NH;
+      n.cy = n.y + n.h / 2;
     });
   }
 });
+const rowBottom = (r) => rowTop(r) + (nodes.some((n) => n.row === r && n.shape === 'circle') ? OUT_H : NH);
 
-// ------------------------------------------------------------- edges
+// ------------------------------------------------------------- connectors
+const r1 = (v) => Math.round(v * 10) / 10;
 const sidesOf = new Map(nodes.map((n) => [n.id, { top: [], bottom: [], left: [], right: [] }]));
+const rowHas = (row, a, b) => nodes.some((n) => n.row === row && n.cx > Math.min(a, b) + 1 && n.cx < Math.max(a, b) - 1);
 for (const e of flowEdges) {
   const s = nodeById.get(e.s), t = nodeById.get(e.t);
   if (s.row === t.row) {
-    const between = nodes.some((n) => n.row === s.row && n !== s && n !== t && n.cx > Math.min(s.cx, t.cx) && n.cx < Math.max(s.cx, t.cx));
-    if (!between) { e.kind = 'side'; e.ss = s.cx < t.cx ? 'right' : 'left'; e.ts = s.cx < t.cx ? 'left' : 'right'; }
-    else if (s.cx < t.cx) { e.kind = 'arc'; e.ss = 'top'; e.ts = 'top'; }
-    else { e.kind = 'arc'; e.ss = 'bottom'; e.ts = 'bottom'; }
-  } else if (t.row > s.row) { e.kind = 'vert'; e.ss = 'bottom'; e.ts = 'top'; }
-  else { e.kind = 'vert'; e.ss = 'top'; e.ts = 'bottom'; }
+    if (!rowHas(s.row, s.cx, t.cx)) { e.kind = 'side'; e.ss = s.cx < t.cx ? 'right' : 'left'; e.ts = s.cx < t.cx ? 'left' : 'right'; }
+    else { e.kind = 'over'; e.ss = 'top'; e.ts = 'top'; }
+  } else if (t.row > s.row) { e.kind = 'down'; e.ss = 'bottom'; e.ts = 'top'; }
+  else { e.kind = 'up'; e.ss = 'top'; e.ts = 'bottom'; }
   sidesOf.get(s.id)[e.ss].push({ e, end: 's', other: t });
   sidesOf.get(t.id)[e.ts].push({ e, end: 't', other: s });
 }
+function port(n, side, frac) {
+  if (side === 'top' || side === 'bottom') {
+    const nudge = side === 'bottom' ? 2 : -2; // keeps a leg leaving one row off a leg entering the next
+    if (n.shape === 'circle') {
+      const px = n.cx + (frac - 0.5) * 30 + nudge;
+      const dy = Math.sqrt(OUT_R * OUT_R - (px - n.cx) ** 2);
+      return [px, side === 'top' ? n.cy - dy : n.cy + dy];
+    }
+    const inset = n.shape === 'stadium' ? 34 : 12;
+    return [n.x + inset + (NW - 2 * inset) * frac + nudge, side === 'top' ? n.y : n.y + n.h];
+  }
+  if (n.shape === 'circle') {
+    const py = n.cy + (frac - 0.5) * 16;
+    const dx = Math.sqrt(OUT_R * OUT_R - (py - n.cy) ** 2);
+    return [side === 'left' ? n.cx - dx : n.cx + dx, py];
+  }
+  const py = n.y + 14 + (n.h - 28) * frac;
+  const bulge = n.shape === 'stadium' ? 32 - Math.sqrt(32 * 32 - (py - n.cy) ** 2) : 0;
+  return [side === 'left' ? n.x + bulge : n.x + NW - bulge, py];
+}
 for (const n of nodes) {
   const sd = sidesOf.get(n.id);
-  for (const side of ['top', 'bottom']) {
-    const list = sd[side].sort((a, b) => a.other.cx - b.other.cx);
-    list.forEach((a, k) => {
-      const px = n.x + 14 + ((NW - 28) * (k + 1)) / (list.length + 1);
-      a.e[a.end + 'p'] = [px, side === 'top' ? n.y : n.y + NH];
-    });
-  }
-  for (const side of ['left', 'right']) {
-    const list = sd[side].sort((a, b) => a.other.cy - b.other.cy);
-    list.forEach((a, k) => {
-      const py = n.y + 10 + ((NH - 20) * (k + 1)) / (list.length + 1);
-      a.e[a.end + 'p'] = [side === 'left' ? n.x : n.x + NW, py];
-    });
+  for (const side of ['top', 'bottom', 'left', 'right']) {
+    const key = side === 'top' || side === 'bottom' ? 'cx' : 'cy';
+    const list = sd[side].sort((a, b) => a.other[key] - b.other[key]);
+    list.forEach((a, k) => { a.e[a.end + 'p'] = port(n, side, (k + 1) / (list.length + 1)); });
   }
 }
-const r1 = (v) => Math.round(v * 10) / 10;
-function edgePath(e) {
+// Horizontal runs live in lanes in the gap between two rows; long vertical
+// runs live in whatever column of free space clears the rows in between.
+const gapRange = (g) => [g < 0 ? bandsY + 8 : rowBottom(g) + 10, g >= bands.length - 1 ? bandsBottom - 6 : rowTop(g + 1) - 10];
+const laneStore = {};
+function lanesFor(g) {
+  if (!laneStore[g]) {
+    const [lo, hi] = gapRange(g);
+    const n = Math.max(1, Math.floor((hi - lo) / LANE) + 1);
+    const start = lo + (hi - lo - (n - 1) * LANE) / 2, mid = (lo + hi) / 2;
+    laneStore[g] = Array.from({ length: n }, (_, i) => ({ y: start + i * LANE, segs: [] })).sort((a, b) => Math.abs(a.y - mid) - Math.abs(b.y - mid));
+  }
+  return laneStore[g];
+}
+function allocH(g, xa, xb) {
+  const x1 = Math.min(xa, xb) - 6, x2 = Math.max(xa, xb) + 6;
+  const L = lanesFor(g);
+  let lane = L.find((l) => l.segs.every(([a, b]) => x2 < a || x1 > b));
+  if (!lane) { lane = L.reduce((m, l) => (l.segs.length < m.segs.length ? l : m)); allocH.shared = (allocH.shared ?? 0) + 1; }
+  lane.segs.push([x1, x2]);
+  return lane.y;
+}
+const extent = (n) => (n.shape === 'circle' ? [n.cx - 62, n.cx + 62] : [n.x, n.x + NW]);
+const vruns = [];
+function allocV(xa, xb, rowA, rowB, yTop, yBot) {
+  // The free column that adds the least sideways travel between the two ends.
+  let best = null;
+  for (let px = colX0 + 4; px <= colX1 - 4; px += LANE) {
+    const cost = Math.abs(px - xa) + Math.abs(px - xb) + Math.abs(px - xb) * 0.01;
+    if (best && cost >= best.cost) continue;
+    if (nodes.some((n) => n.row >= rowA && n.row <= rowB && px > extent(n)[0] - 6 && px < extent(n)[1] + 6)) continue;
+    if (!vruns.every((v) => Math.abs(v.x - px) >= LANE || v.y2 < yTop || v.y1 > yBot)) continue;
+    best = { px, cost };
+  }
+  const px = best ? best.px : xb;
+  vruns.push({ x: px, y1: yTop, y2: yBot });
+  return px;
+}
+function route(e) {
+  const s = nodeById.get(e.s), t = nodeById.get(e.t);
   const [sx, sy] = e.sp, [tx, ty] = e.tp;
-  if (e.kind === 'side') {
-    const d = (tx - sx) / 2;
-    return `M${r1(sx)} ${r1(sy)} C${r1(sx + d)} ${r1(sy)} ${r1(tx - d)} ${r1(ty)} ${r1(tx)} ${r1(ty)}`;
+  if (e.kind === 'side') return [[sx, sy], [(sx + tx) / 2, sy], [(sx + tx) / 2, ty], [tx, ty]];
+  if (e.kind === 'over') { const y = allocH(s.row - 1, sx, tx); return [[sx, sy], [sx, y], [tx, y], [tx, ty]]; }
+  const down = e.kind === 'down';
+  const g1 = down ? s.row : s.row - 1, g2 = down ? t.row - 1 : t.row;
+  if (g1 === g2) {
+    if (Math.abs(sx - tx) < 1.5) return [[sx, sy], [sx, ty]];
+    const y = allocH(g1, sx, tx);
+    return [[sx, sy], [sx, y], [tx, y], [tx, ty]];
   }
-  if (e.kind === 'arc') {
-    const b = e.ss === 'top' ? -34 : 34;
-    return `M${r1(sx)} ${r1(sy)} C${r1(sx)} ${r1(sy + b)} ${r1(tx)} ${r1(ty + b)} ${r1(tx)} ${r1(ty)}`;
-  }
-  const dir = ty > sy ? 1 : -1;
-  const k = Math.max(18, Math.min(130, Math.abs(ty - sy) * 0.5));
-  return `M${r1(sx)} ${r1(sy)} C${r1(sx)} ${r1(sy + dir * k)} ${r1(tx)} ${r1(ty - dir * k)} ${r1(tx)} ${r1(ty)}`;
+  const rA = Math.min(s.row, t.row) + 1, rB = Math.max(s.row, t.row) - 1;
+  const span = [gapRange(Math.min(g1, g2))[0], gapRange(Math.max(g1, g2))[1]];
+  const xg = allocV(sx, tx, rA, rB, span[0], span[1]);
+  const y1 = allocH(g1, sx, xg), y2 = allocH(g2, xg, tx);
+  return [[sx, sy], [sx, y1], [xg, y1], [xg, y2], [tx, y2], [tx, ty]];
 }
+function roundPath(raw, r = 5) {
+  const pts = [];
+  for (const p of raw) if (!pts.length || Math.hypot(p[0] - pts.at(-1)[0], p[1] - pts.at(-1)[1]) > 0.05) pts.push(p);
+  let d = `M${r1(pts[0][0])} ${r1(pts[0][1])}`;
+  for (let i = 1; i < pts.length - 1; i++) {
+    const [x0, y0] = pts[i - 1], [x1, y1] = pts[i], [x2, y2] = pts[i + 1];
+    const l1 = Math.hypot(x1 - x0, y1 - y0), l2 = Math.hypot(x2 - x1, y2 - y1);
+    const rr = Math.min(r, l1 / 2, l2 / 2);
+    d += ` L${r1(x1 - ((x1 - x0) / l1) * rr)} ${r1(y1 - ((y1 - y0) / l1) * rr)} Q${r1(x1)} ${r1(y1)} ${r1(x1 + ((x2 - x1) / l2) * rr)} ${r1(y1 + ((y2 - y1) / l2) * rr)}`;
+  }
+  return d + ` L${r1(pts.at(-1)[0])} ${r1(pts.at(-1)[1])}`;
+}
+const spanOf = (e) => Math.abs(nodeById.get(e.s).row - nodeById.get(e.t).row) * 2000 + Math.abs(e.sp[0] - e.tp[0]);
+for (const e of [...flowEdges].sort((a, b) => spanOf(a) - spanOf(b))) e.d = roundPath(route(e));
 
 // ------------------------------------------------------------- text helpers
 function wrap(text, max) {
@@ -149,139 +222,159 @@ function wrap(text, max) {
   if (line) out.push(line);
   return out;
 }
-const SANS = `Geist, Inter, 'Helvetica Neue', Helvetica, Arial, 'Noto Sans Hebrew', 'Arial Hebrew', sans-serif`;
-const MONO = `'Geist Mono', ui-monospace, 'SF Mono', Menlo, Consolas, 'DejaVu Sans Mono', monospace`;
-const INK = PAL.ink, PAPER = PAL.paper, MUTED = '#6B6A66', RULE = '#D9D6CC';
+const SANS = `Geist, Rubik, 'Helvetica Neue', Helvetica, Arial, 'Arial Hebrew', sans-serif`;
+const MONO = `'Geist Mono', ui-monospace, 'SF Mono', Menlo, Consolas, monospace`;
+const INK = PAL.ink, PAPER = PAL.paper, WHITE = '#FFFFFF', MUTED = '#77746C', RULE = '#DEDBD1', FAINT = '#ECE9E0';
+const T = (cls, x, y, text, extra = '') => `<text class="${cls}" x="${r1(x)}" y="${r1(y)}"${extra}>${esc(text)}</text>`;
 
 // ------------------------------------------------------------- svg: section
 const svg = [];
-const defs = ['architect', 'user', 'llm', 'external']
-  .map((a) => `<marker id="ah-${a}" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0.8 L7.2 4 L0 7.2z" fill="${PAL[a]}"/></marker>`)
-  .join('') + `<marker id="ah-ink" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0.8 L7.2 4 L0 7.2z" fill="${INK}"/></marker>`;
+const defs = ['architect', 'user', 'llm', 'external', 'ink']
+  .map((a) => `<marker id="ah-${a}" viewBox="0 0 8 8" refX="7.4" refY="4" markerWidth="5.5" markerHeight="5.5" orient="auto-start-reverse"><path d="M0.6 1 L7.4 4 L0.6 7z" fill="${a === 'ink' ? INK : PAL[a]}"/></marker>`)
+  .join('');
 
 // title block
-svg.push(`<text x="${LEFT}" y="38" font-family="${SANS}" font-size="26" font-weight="700" fill="${INK}" letter-spacing="0.5">${esc(v7.meta.title)}</text>`);
-svg.push(`<text x="${LEFT}" y="60" font-family="${MONO}" font-size="11" fill="${MUTED}" letter-spacing="1.2">${esc(v7.meta.subtitle)}</text>`);
-svg.push(`<text x="${W - LEFT}" y="34" text-anchor="end" font-family="${MONO}" font-size="10" fill="${MUTED}" letter-spacing="0.6">SECTION DATA V7 · 2026-09-05 · ${v7.nodes.length} NODES · ${v7.edges.length} CONNECTIONS</text>`);
-svg.push(`<text x="${W - LEFT}" y="50" text-anchor="end" font-family="${MONO}" font-size="10" fill="${MUTED}" letter-spacing="0.6">CHECKED AGAINST CODE ${esc(ov.meta.written)} · WHERE-IT-RUNS ASPECT ADDED (CANDIDATE)</text>`);
+svg.push(T('t-word', LEFT, 40, 'POETIKS'));
+svg.push(T('t-sub', LEFT, 62, v7.meta.subtitle));
+svg.push(T('t-reg', W - LEFT, 30, v7.meta.title, ' text-anchor="end"'));
+svg.push(T('t-reg', W - LEFT, 46, `SECTION DATA V7 · 2026-09-05 · ${v7.nodes.length} NODES · ${v7.edges.length} EDGES · ${bands.length} BANDS · ${stages.length} STAGES`, ' text-anchor="end"'));
+svg.push(T('t-reg', W - LEFT, 62, `CHECKED AGAINST CODE ${ov.meta.written} · WHERE IT RUNS ADDED, CANDIDATE`, ' text-anchor="end"'));
+svg.push(`<line x1="${LEFT}" y1="78" x2="${W - LEFT}" y2="78" stroke="${INK}" stroke-width="0.8"/>`);
 
-// stage headers + column rules
+// stage line, with a numbered marker per stage
+const stageY = headY + 26;
+svg.push(`<line x1="${colX0}" y1="${stageY}" x2="${W - LEFT}" y2="${stageY}" stroke="${INK}" stroke-width="1.6"/>`);
 for (const c of cols) {
-  svg.push(`<rect x="${c.x + 4}" y="${headY}" width="${c.w - 8}" height="6" fill="${c.color}"/>`);
-  svg.push(`<text x="${c.x + PAD}" y="${headY + 28}" font-family="${SANS}" font-size="15" font-weight="700" fill="${INK}" letter-spacing="0.8">${esc(c.title)}</text>`);
-  svg.push(`<text x="${c.x + c.w - PAD}" y="${headY + 28}" text-anchor="end" font-family="${SANS}" font-size="14" font-weight="600" fill="${INK}">${esc(c.title_he)}</text>`);
-  svg.push(`<text x="${c.x + PAD}" y="${headY + 44}" font-family="${MONO}" font-size="9" fill="${MUTED}" letter-spacing="0.5">${esc(c.subtitle.toUpperCase())}</text>`);
-  if (c !== cols[0]) svg.push(`<line x1="${c.x}" y1="${headY}" x2="${c.x}" y2="${bandsBottom}" stroke="${RULE}" stroke-width="1"/>`);
+  const [num, ...name] = c.title.split(' ');
+  const mx = c.x + PAD + 11;
+  svg.push(`<circle cx="${mx}" cy="${stageY}" r="11" fill="${INK}"/>`);
+  svg.push(T('t-stagenum', mx, stageY + 3.2, num, ' text-anchor="middle"'));
+  svg.push(`<rect x="${mx + 16}" y="${stageY - 9}" width="${name.join(' ').length * 10.6 + 14}" height="18" fill="${PAPER}"/>`);
+  svg.push(T('t-stage', mx + 22, stageY + 4.4, name.join(' ')));
+  svg.push(T('t-he', mx + 22, stageY + 24, c.title_he));
+  svg.push(T('t-small', mx + 22 + c.title_he.length * 7.4 + 12, stageY + 24, c.subtitle));
+  if (c !== cols[0]) svg.push(`<line x1="${c.x}" y1="${stageY + 8}" x2="${c.x}" y2="${bandsBottom}" stroke="${RULE}" stroke-width="0.8" stroke-dasharray="1 4"/>`);
 }
-// band rows
+// band rules and labels
 bands.forEach((b, i) => {
-  const y = bandsY + i * ROW_H;
-  if (i % 2 === 0) svg.push(`<rect x="${LEFT}" y="${y}" width="${W - 2 * LEFT}" height="${ROW_H}" fill="#F4F2EA" opacity="0.7"/>`);
-  svg.push(`<line x1="${LEFT}" y1="${y}" x2="${W - LEFT}" y2="${y}" stroke="${RULE}" stroke-width="1"/>`);
+  const y = i === 0 ? bandsY : (rowBottom(i - 1) + rowTop(i)) / 2;
+  if (i > 0) svg.push(`<line x1="${LEFT}" y1="${r1(y)}" x2="${W - LEFT}" y2="${r1(y)}" stroke="${RULE}" stroke-width="0.8"/>`);
   const [num, ...rest] = b.title.split(' ');
-  svg.push(`<text x="${LEFT + 8}" y="${y + 26}" font-family="${MONO}" font-size="9" fill="${MUTED}" letter-spacing="1">${esc(num)}</text>`);
-  wrap(rest.join(' '), 15).forEach((ln, k) =>
-    svg.push(`<text x="${LEFT + 8}" y="${y + 42 + k * 13}" font-family="${SANS}" font-size="10.5" font-weight="700" fill="${INK}" letter-spacing="0.6">${esc(ln)}</text>`));
-  svg.push(`<text x="${LEFT + 8}" y="${y + ROW_H - 14}" font-family="${SANS}" font-size="11" fill="${MUTED}">${esc(b.title_he)}</text>`);
+  const ty = rowTop(i) + 8;
+  svg.push(T('t-small', LEFT, ty, num));
+  wrap(rest.join(' '), 14).forEach((ln, k) => svg.push(T('t-band', LEFT, ty + 16 + k * 13, ln)));
+  svg.push(T('t-he-s', LEFT, ty + 16 + wrap(rest.join(' '), 14).length * 13 + 4, b.title_he));
 });
-svg.push(`<line x1="${LEFT}" y1="${bandsBottom}" x2="${W - LEFT}" y2="${bandsBottom}" stroke="${INK}" stroke-width="1"/>`);
+svg.push(`<line x1="${LEFT}" y1="${bandsBottom}" x2="${W - LEFT}" y2="${bandsBottom}" stroke="${INK}" stroke-width="0.8"/>`);
 
-// tracks (hidden unless a track aspect is on)
+// tracks drawn through the section (shown only when that reading is on)
 for (const c of v7.cross_sections) {
   const pts = c.nodes.map((id) => nodeById.get(id)).filter(Boolean).map((n) => `${r1(n.cx)} ${r1(n.cy)}`);
-  svg.push(`<path class="track track-${c.id}" d="M${pts.join(' L')}" fill="none" stroke="${PAL[c.color]}" stroke-width="9" stroke-linejoin="round" stroke-linecap="round" opacity="0.55"/>`);
+  svg.push(`<path class="track track-${c.id}" d="M${pts.join(' L')}" fill="none" stroke="${PAL[c.color]}" stroke-width="7" stroke-linejoin="round" stroke-linecap="round" opacity="0.4"/>`);
 }
-// edges (under nodes)
+// connectors, under the nodes
 for (const e of flowEdges) {
-  svg.push(`<path class="edge${e.ghost ? ' ghost' : ''}" data-s="${e.s}" data-t="${e.t}" d="${edgePath(e)}" fill="none" stroke="${PAL[e.by]}" stroke-width="1.3"${e.ghost ? ' stroke-dasharray="4 3"' : ''} marker-end="url(#ah-${e.by})"/>`);
+  svg.push(`<path class="edge${e.ghost ? ' ghost' : ''}" data-s="${e.s}" data-t="${e.t}" d="${e.d}" fill="none" stroke="${PAL[e.by]}" stroke-width="1"${e.ghost ? ' stroke-dasharray="3 3"' : ''} marker-end="url(#ah-${e.by})"/>`);
 }
 // nodes
 for (const n of nodes) {
-  const col = cols.find((c) => c.id === n.stage);
-  const isOut = n.solid === 'sphere';
-  const rx = isOut ? 24 : 4;
-  const lawFill = n.fill === 'stage' ? col.color : n.fill === 'white' ? '#FFFFFF' : PAPER;
-  const rtFill = n.rt ? runtimeById.get(n.rt.runs[0]).color : PAPER;
-  const dashed = n.fill === 'empty' || n.ghost;
   const actorColor = PAL[n.actor];
-  const cls = ['node', n.ghost ? 'ghost' : '', touched.has(n.id) ? 'delta' : ''].filter(Boolean).join(' ');
+  const rtFill = n.rt ? runtimeById.get(n.rt.runs[0]).color : WHITE;
+  const unfilled = n.fill === 'empty' || n.ghost;
+  const cls = ['node', n.shape, n.ghost ? 'ghost' : '', touched.has(n.id) ? 'delta' : ''].filter(Boolean).join(' ');
   const g = [`<g class="${cls}" data-id="${n.id}" data-tracks="${n.tracks.join(' ')}" data-rt="${n.rt ? n.rt.runs.join(' ') : ''}" tabindex="0" role="button" aria-label="${esc(n.title)}">`];
-  g.push(`<rect x="${r1(n.x)}" y="${r1(n.y)}" width="${NW}" height="${NH}" rx="${rx}" fill="${PAPER}"/>`);
-  g.push(`<rect class="f-law" x="${r1(n.x)}" y="${r1(n.y)}" width="${NW}" height="${NH}" rx="${rx}" fill="${lawFill}"/>`);
-  g.push(`<rect class="f-rt" x="${r1(n.x)}" y="${r1(n.y)}" width="${NW}" height="${NH}" rx="${rx}" fill="${rtFill}"/>`);
-  if (isOut) {
-    g.push(`<rect class="outline" x="${r1(n.x)}" y="${r1(n.y)}" width="${NW}" height="${NH}" rx="${rx}" fill="none" stroke="${actorColor}" stroke-width="2.4"/>`);
-  } else {
-    g.push(`<rect x="${r1(n.x)}" y="${r1(n.y)}" width="5" height="${NH}" fill="${actorColor}"/>`);
-    g.push(`<rect class="outline" x="${r1(n.x)}" y="${r1(n.y)}" width="${NW}" height="${NH}" rx="${rx}" fill="none" stroke="${INK}" stroke-width="1"${dashed ? ' stroke-dasharray="4 3"' : ''}/>`);
-    if (n.solid === 'cylinder') g.push(`<line x1="${r1(n.x + 5)}" y1="${r1(n.y + 4)}" x2="${r1(n.x + NW)}" y2="${r1(n.y + 4)}" stroke="${INK}" stroke-width="1"/>`);
-  }
   const m = /^O(\d) — (.+)$/.exec(n.title);
-  const tx = isOut ? n.cx : n.x + 5 + (NW - 5) / 2;
-  if (m) {
-    g.push(`<text x="${r1(tx)}" y="${r1(n.y + 25)}" text-anchor="middle" font-family="${SANS}" font-size="16" font-weight="700" fill="${INK}">O${m[1]}</text>`);
-    g.push(`<text x="${r1(tx)}" y="${r1(n.y + 40)}" text-anchor="middle" font-family="${SANS}" font-size="9.5" font-weight="700" fill="${INK}" letter-spacing="0.5">${esc(m[2])}</text>`);
+  if (n.shape === 'circle') {
+    const c = `cx="${r1(n.cx)}" cy="${r1(n.cy)}"`;
+    g.push(`<rect x="${r1(n.cx - 62)}" y="${r1(n.y - 4)}" width="124" height="${OUT_H + 4}" fill="${PAPER}" opacity="0"/>`);
+    g.push(`<circle ${c} r="${OUT_R}" fill="${WHITE}"/><circle class="f-rt" ${c} r="${OUT_R}" fill="${rtFill}"/>`);
+    g.push(`<circle class="outline" ${c} r="${OUT_R}" fill="none" stroke="${actorColor}" stroke-width="1.6"/>`);
+    g.push(`<circle ${c} r="${OUT_R - 4}" fill="none" stroke="${INK}" stroke-width="0.8"/>`);
+    g.push(T('t-outnum', n.cx, n.cy + 5.4, m ? m[1] : '', ' text-anchor="middle"'));
+    g.push(T('t-title', n.cx, n.y + OUT_R * 2 + 13, m ? m[2] : n.title, ' text-anchor="middle"'));
+    if (n.rt) g.push(T('t-tag', n.cx, n.y + OUT_R * 2 + 24, n.rt.tag, ' text-anchor="middle"'));
+    (n.actedBy ?? []).forEach((a, k) => g.push(`<circle cx="${r1(n.cx + OUT_R + 7 + k * 8)}" cy="${r1(n.y + 5)}" r="2.6" fill="${PAL[a.actor]}"/>`));
   } else {
-    const lines = wrap(n.title, 16).slice(0, 3);
-    const y0 = n.y + 9 + (36 - lines.length * 12) / 2 + 9;
-    lines.forEach((ln, k) =>
-      g.push(`<text x="${r1(tx)}" y="${r1(y0 + k * 12)}" text-anchor="middle" font-family="${SANS}" font-size="10" font-weight="700" fill="${INK}" letter-spacing="0.4">${esc(ln)}</text>`));
-  }
-  if (n.rt) g.push(`<text class="tag" x="${r1(tx)}" y="${r1(n.y + NH - 8)}" text-anchor="middle" font-family="${MONO}" font-size="7.2" fill="${MUTED}" letter-spacing="0.3">${esc(n.rt.tag)}</text>`);
-  (n.actedBy ?? []).forEach((a, k) =>
-    g.push(`<circle cx="${r1(n.x + NW - 9 - k * 9)}" cy="${r1(n.y + (isOut ? 12 : 13))}" r="3.2" fill="${PAL[a.actor]}" stroke="${INK}" stroke-width="0.6"/>`));
-  if (additions.has(n.id) || n.ghost) {
-    g.push(`<circle cx="${r1(n.x + NW - 1)}" cy="${r1(n.y + NH - 1)}" r="8" fill="${INK}"/>`);
-    g.push(`<text x="${r1(n.x + NW - 1)}" y="${r1(n.y + NH + 2.6)}" text-anchor="middle" font-family="${SANS}" font-size="10" font-weight="700" fill="${PAPER}">Δ</text>`);
+    const rx = n.shape === 'stadium' ? NH / 2 : 2;
+    const box = `x="${r1(n.x)}" y="${r1(n.y)}" width="${NW}" height="${NH}" rx="${rx}"`;
+    g.push(`<rect ${box} fill="${unfilled ? PAPER : WHITE}"/><rect class="f-rt" ${box} fill="${rtFill}"/>`);
+    g.push(`<rect class="outline" ${box} fill="none" stroke="${unfilled ? MUTED : actorColor}" stroke-width="${unfilled ? 0.9 : 1.3}"${unfilled ? ' stroke-dasharray="1.5 3"' : ''}/>`);
+    const lines = wrap(n.title, 14).slice(0, 3);
+    const y0 = n.y + (n.rt ? 27 : 33) - (lines.length - 1) * 6;
+    lines.forEach((ln, k) => g.push(T('t-title', n.cx, y0 + k * 12, ln, ' text-anchor="middle"')));
+    if (n.rt) g.push(T('t-tag', n.cx, n.y + NH - 10, n.rt.tag, ' text-anchor="middle"'));
+    const inset = n.shape === 'stadium' ? 30 : 9;
+    (n.actedBy ?? []).forEach((a, k) => g.push(`<circle cx="${r1(n.x + NW - inset - k * 8)}" cy="${r1(n.y + 9)}" r="2.6" fill="${PAL[a.actor]}"/>`));
+    if (additions.has(n.id) || n.ghost) {
+      const bx = n.x + NW - (n.shape === 'stadium' ? 8 : 0), by = n.shape === 'stadium' ? n.y + 10 : n.y + NH;
+      g.push(`<circle cx="${r1(bx)}" cy="${r1(by)}" r="7.5" fill="${INK}"/>`);
+      g.push(T('t-delta', bx, by + 3.3, 'Δ', ' text-anchor="middle"'));
+    }
   }
   g.push('</g>');
   svg.push(g.join(''));
 }
 
+// ------------------------------------------------------------- svg: the six readings
+const readY = bandsBottom + 30;
+svg.push(T('t-band', LEFT, readY, `${v7.cross_sections.length === 6 ? 'SIX' : v7.cross_sections.length} DECLARED READINGS`));
+v7.cross_sections.forEach((c, i) => {
+  const y = readY + 22 + i * 17;
+  const xs = c.nodes.map((id) => nodeById.get(id)).filter(Boolean).map((n) => n.cx);
+  const g = [`<g class="reading" data-mode="t-${c.id}" tabindex="0" role="button" aria-label="Show the ${esc(c.title.toLowerCase())} reading">`];
+  g.push(`<rect x="${LEFT}" y="${y - 8.5}" width="${W - 2 * LEFT}" height="17" fill="${PAPER}"/>`);
+  g.push(`<text class="t-read" x="${LEFT}" y="${y + 3}" fill="${PAL[c.color]}">${esc(c.title)}</text>`);
+  g.push(`<line x1="${r1(Math.min(...xs))}" y1="${y}" x2="${r1(Math.max(...xs))}" y2="${y}" stroke="${PAL[c.color]}" stroke-width="1"/>`);
+  for (const px of xs) g.push(`<circle cx="${r1(px)}" cy="${y}" r="3.1" fill="${PAL[c.color]}"/>`);
+  g.push(T('t-small', W - LEFT, y + 3, String(xs.length), ' text-anchor="end"'));
+  g.push('</g>');
+  svg.push(g.join(''));
+});
+const readBottom = readY + 22 + v7.cross_sections.length * 17;
+svg.push(`<line x1="${LEFT}" y1="${readBottom + 8}" x2="${W - LEFT}" y2="${readBottom + 8}" stroke="${INK}" stroke-width="0.8"/>`);
+
 // ------------------------------------------------------------- svg: where it runs
-const stripY = bandsBottom + 44;
-const HA = 96, HB = 96, LANE = 68;
-const yA = stripY, yB = stripY + HA + LANE;
+const stripY = readBottom + 44;
+const HA = 98, HB = 98, LANEGAP = 70;
+const yA = stripY, yB = stripY + HA + LANEGAP;
 const sx = (v) => colX0 + (v / 1796) * IW;
 const hostLayout = {
   h_railway: [0, 300, yA], h_vercel: [384, 1100, yA], h_actions: [1184, 1384, yA], h_hosting: [1406, 1592, yA], h_hub: [1614, 1796, yA],
   h_geo: [0, 360, yB], h_local: [384, 664, yB], h_llm: [688, 1016, yB], h_firebase: [1040, 1796, yB],
 };
-svg.push(`<text x="${LEFT + 8}" y="${yA + 14}" font-family="${MONO}" font-size="9" fill="${MUTED}" letter-spacing="1">07</text>`);
-svg.push(`<text x="${LEFT + 8}" y="${yA + 30}" font-family="${SANS}" font-size="10.5" font-weight="700" fill="${INK}" letter-spacing="0.6">WHERE IT RUNS</text>`);
-['Added aspect, not in v7.', 'Each node above', 'carries its tag.'].forEach((ln, k) =>
-  svg.push(`<text x="${LEFT + 8}" y="${yA + 50 + k * 12}" font-family="${SANS}" font-size="9.5" fill="${MUTED}">${ln}</text>`));
-svg.push(`<text x="${LEFT + 8}" y="${yB + 14}" font-family="${MONO}" font-size="9" fill="${MUTED}" letter-spacing="1">08</text>`);
-svg.push(`<text x="${LEFT + 8}" y="${yB + 30}" font-family="${SANS}" font-size="10.5" font-weight="700" fill="${INK}" letter-spacing="0.6">WHAT IT RELIES ON</text>`);
+svg.push(T('t-small', LEFT, yA + 10, '07'));
+svg.push(T('t-band', LEFT, yA + 26, 'WHERE IT RUNS'));
+['Added aspect, not in v7.', 'Each node above', 'carries its tag.'].forEach((ln, k) => svg.push(T('t-note', LEFT, yA + 46 + k * 12, ln)));
+svg.push(T('t-small', LEFT, yB + 10, '08'));
+wrap('WHAT IT RELIES ON', 14).forEach((ln, k) => svg.push(T('t-band', LEFT, yB + 26 + k * 13, ln)));
 
 const hostBox = {};
 for (const h of ov.deployment.hosts) {
   const [a, b, y] = hostLayout[h.id];
-  hostBox[h.id] = { x: sx(a), w: sx(b) - sx(a), y, h: y === yA ? HA : HB, a, b };
+  hostBox[h.id] = { x: sx(a), w: sx(b) - sx(a), y, h: y === yA ? HA : HB };
 }
-// seams first (under boxes)
 const seamGeom = {
   'h_railway>h_geo': { v: 150 }, 'h_vercel>h_geo': { from: 404, to: 330, lane: 0.62 }, 'h_vercel>h_local': { v: 524 },
   'h_vercel>h_llm': { v: 852 }, 'h_vercel>h_firebase': { v: 1070, ly: 0.76 }, 'h_actions>h_llm': { from: 1206, to: 990, lane: 0.38, hop: 1070 },
   'h_actions>h_firebase': { v: 1300, ly: 0.76 }, 'h_hosting>h_firebase': { v: 1500 },
 };
 const label = (cx, cy, text, anchor = 'middle') => {
-  const w = text.length * 5.1 + 10;
+  const w = text.length * 5.6 + 10;
   const x0 = anchor === 'start' ? cx - 4 : cx - w / 2;
-  return `<rect x="${r1(x0)}" y="${r1(cy - 8)}" width="${r1(w)}" height="13" fill="${PAPER}"/><text x="${r1(anchor === 'start' ? cx + 1 : cx)}" y="${r1(cy + 1.6)}" text-anchor="${anchor}" font-family="${MONO}" font-size="7.6" fill="${MUTED}" letter-spacing="0.7">${esc(text)}</text>`;
+  return `<rect x="${r1(x0)}" y="${r1(cy - 8)}" width="${r1(w)}" height="13" fill="${PAPER}"/>` + T('t-seam', anchor === 'start' ? cx + 1 : cx, cy + 1.8, text, ` text-anchor="${anchor}"`);
 };
 const seamOut = [];
 for (const s of ov.deployment.seams) {
   const key = `${s.from}>${s.to}`;
   const two = s.kind === 'data' && /READ/.test(s.label);
-  const attrs = `class="seam" data-a="${s.from}" data-b="${s.to}" fill="none" stroke="${INK}" stroke-width="1.1" marker-end="url(#ah-ink)"${two ? ' marker-start="url(#ah-ink)"' : ''}${s.kind === 'http' ? ' stroke-dasharray="5 4"' : ''}`;
+  const attrs = `class="seam" data-a="${s.from}" data-b="${s.to}" fill="none" stroke="${INK}" stroke-width="0.9" marker-end="url(#ah-ink)"${two ? ' marker-start="url(#ah-ink)"' : ''}${s.kind === 'http' ? ' stroke-dasharray="5 4"' : ''}`;
   if (s.kind === 'embed' || s.kind === 'file') {
     // A short horizontal link between two neighbours in the top row.
     const A = hostBox[s.from], B = hostBox[s.to];
     const ltr = A.x < B.x;
     const x1 = ltr ? A.x + A.w : A.x, x2 = ltr ? B.x - 1 : B.x + B.w + 1;
-    const y = yA + ({ 'h_vercel>h_railway': 34, 'h_railway>h_vercel': 70 }[key] ?? 52);
-    seamOut.push(`<path class="seam" data-a="${s.from}" data-b="${s.to}" d="M${r1(x1)} ${y} L${r1(x2)} ${y}" fill="none" stroke="${INK}" stroke-width="1.1" stroke-dasharray="2 3" marker-end="url(#ah-ink)"/>`);
+    const y = yA + ({ 'h_vercel>h_railway': 36, 'h_railway>h_vercel': 72 }[key] ?? 54);
+    seamOut.push(`<path class="seam" data-a="${s.from}" data-b="${s.to}" d="M${r1(x1)} ${y} L${r1(x2)} ${y}" fill="none" stroke="${INK}" stroke-width="0.9" stroke-dasharray="1.5 3" marker-end="url(#ah-ink)"/>`);
     seamOut.push(label((x1 + x2) / 2, y - 12, s.label));
     continue;
   }
@@ -290,13 +383,13 @@ for (const s of ov.deployment.seams) {
   if (gm.v !== undefined) {
     const X = sx(gm.v);
     seamOut.push(`<path ${attrs} d="M${r1(X)} ${y1 + (two ? 1 : 0)} L${r1(X)} ${y2}"/>`);
-    seamOut.push(label(X + 9, y1 + LANE * (gm.ly ?? 0.5), s.label, 'start'));
+    seamOut.push(label(X + 9, y1 + LANEGAP * (gm.ly ?? 0.5), s.label, 'start'));
   } else {
-    const X1 = sx(gm.from), X2 = sx(gm.to), yl = y1 + LANE * gm.lane, r = 8, d = X2 < X1 ? -1 : 1;
+    const X1 = sx(gm.from), X2 = sx(gm.to), yl = y1 + LANEGAP * gm.lane, r = 6, d = X2 < X1 ? -1 : 1;
     let p = `M${r1(X1)} ${y1} L${r1(X1)} ${r1(yl - r)} Q${r1(X1)} ${r1(yl)} ${r1(X1 + d * r)} ${r1(yl)}`;
     if (gm.hop !== undefined) {
       const xh = sx(gm.hop);
-      p += ` L${r1(xh - d * 6)} ${r1(yl)} A6 6 0 0 ${d < 0 ? 0 : 1} ${r1(xh + d * 6)} ${r1(yl)}`;
+      p += ` L${r1(xh - d * 5)} ${r1(yl)} A5 5 0 0 ${d < 0 ? 0 : 1} ${r1(xh + d * 5)} ${r1(yl)}`;
     }
     p += ` L${r1(X2 - d * r)} ${r1(yl)} Q${r1(X2)} ${r1(yl)} ${r1(X2)} ${r1(yl + r)} L${r1(X2)} ${y2}`;
     seamOut.push(`<path ${attrs} d="${p}"/>`);
@@ -306,39 +399,58 @@ for (const s of ov.deployment.seams) {
 svg.push(seamOut.join(''));
 for (const h of ov.deployment.hosts) {
   const b = hostBox[h.id];
-  const fill = h.runtimes.length ? runtimeById.get(h.runtimes[0]).color : PAPER;
-  const dashed = h.id === 'h_hub';
+  const tint = h.runtimes.length ? runtimeById.get(h.runtimes[0]).color : null;
+  const box = `x="${r1(b.x)}" y="${b.y}" width="${r1(b.w)}" height="${b.h}" rx="2"`;
   const g = [`<g class="host" data-id="${h.id}" data-rt="${h.runtimes.join(' ')}" tabindex="0" role="button" aria-label="${esc(h.title + ' ' + h.name)}">`];
-  g.push(`<rect x="${r1(b.x)}" y="${b.y}" width="${r1(b.w)}" height="${b.h}" rx="4" fill="${PAPER}"/>`);
-  g.push(`<rect x="${r1(b.x)}" y="${b.y}" width="${r1(b.w)}" height="${b.h}" rx="4" fill="${fill}" stroke="${INK}" stroke-width="1"${dashed ? ' stroke-dasharray="4 3"' : ''}/>`);
-  g.push(`<text x="${r1(b.x + 12)}" y="${b.y + 17}" font-family="${MONO}" font-size="8" fill="${MUTED}" letter-spacing="1">${esc(h.title.toUpperCase())}</text>`);
-  g.push(`<text x="${r1(b.x + 12)}" y="${b.y + 34}" font-family="${SANS}" font-size="13" font-weight="700" fill="${INK}">${esc(h.name)}</text>`);
-  h.lines.forEach((ln, k) =>
-    g.push(`<text x="${r1(b.x + 12)}" y="${b.y + 50 + k * 11.5}" font-family="${SANS}" font-size="9.2" fill="${INK}">${esc(ln)}</text>`));
+  g.push(`<rect ${box} fill="${WHITE}"/>`);
+  if (tint) g.push(`<rect class="f-rt" ${box} fill="${tint}"/>`);
+  g.push(`<rect class="outline" ${box} fill="none" stroke="${INK}" stroke-width="0.9"${h.id === 'h_hub' ? ' stroke-dasharray="1.5 3"' : ''}/>`);
+  if (tint) g.push(`<rect x="${r1(b.x + b.w - 20)}" y="${b.y + 10}" width="10" height="10" fill="${tint}" stroke="${INK}" stroke-width="0.6"/>`);
+  g.push(T('t-small', b.x + 12, b.y + 18, h.title.toUpperCase()));
+  g.push(T('t-host', b.x + 12, b.y + 36, h.name));
+  h.lines.forEach((ln, k) => g.push(T('t-line', b.x + 12, b.y + 52 + k * 11.5, ln)));
   g.push('</g>');
   svg.push(g.join(''));
 }
 
-// ------------------------------------------------------------- svg: legend
-const legY = yB + HB + 40;
-svg.push(`<line x1="${LEFT}" y1="${legY - 18}" x2="${W - LEFT}" y2="${legY - 18}" stroke="${RULE}" stroke-width="1"/>`);
-let lx = LEFT + 8;
-const leg = [];
-const legText = (t, bold) => { leg.push(`<text x="${lx}" y="${legY + 4}" font-family="${SANS}" font-size="10" ${bold ? 'font-weight="700"' : ''} fill="${INK}">${esc(t)}</text>`); lx += t.length * 5.6 + 14; };
-legText('AUTHOR / DELIVERER', true);
-for (const a of v7.actors) {
-  const k = actorKey(a.id);
-  leg.push(`<rect x="${lx}" y="${legY - 6}" width="12" height="12" fill="${PAL[k]}"/>`); lx += 17;
-  legText(k === 'llm' ? 'LLM' : a.title.charAt(0) + a.title.slice(1).toLowerCase());
-}
-lx += 10; legText('NODE', true);
-leg.push(`<rect x="${lx}" y="${legY - 7}" width="22" height="14" rx="2" fill="${cols[1].color}" stroke="${INK}"/>`); lx += 28; legText('process or input');
-leg.push(`<rect x="${lx}" y="${legY - 7}" width="22" height="14" rx="7" fill="#fff" stroke="${PAL.architect}" stroke-width="2"/>`); lx += 28; legText('output O1–O8');
-leg.push(`<rect x="${lx}" y="${legY - 7}" width="22" height="14" rx="2" fill="${PAPER}" stroke="${INK}" stroke-dasharray="3 2"/>`); lx += 28; legText('declared, held empty');
-leg.push(`<circle cx="${lx + 4}" cy="${legY}" r="3.2" fill="${PAL.user}" stroke="${INK}" stroke-width="0.6"/>`); lx += 14; legText('an actor acts here');
-leg.push(`<circle cx="${lx + 7}" cy="${legY}" r="7" fill="${INK}"/><text x="${lx + 7}" y="${legY + 3.4}" text-anchor="middle" font-family="${SANS}" font-size="9" font-weight="700" fill="${PAPER}">Δ</text>`); lx += 20; legText('changed since v7, proposed');
-svg.push(leg.join(''));
-const H = legY + 30;
+// ------------------------------------------------------------- svg: register
+const legY = yB + HB + 34;
+svg.push(`<line x1="${LEFT}" y1="${legY}" x2="${W - LEFT}" y2="${legY}" stroke="${INK}" stroke-width="0.8"/>`);
+const blockW = (W - 2 * LEFT) / 4;
+const block = (i, title) => { const bx = LEFT + i * blockW; svg.push(T('t-band', bx, legY + 22, title)); svg.push(`<line x1="${r1(bx)}" y1="${legY + 30}" x2="${r1(bx + blockW - 28)}" y2="${legY + 30}" stroke="${RULE}" stroke-width="0.8"/>`); return bx; };
+let bx = block(0, 'ACTOR');
+svg.push(T('t-small', bx, legY + 46, 'COLOUR · WHO AUTHORS A FRAME, WHO DELIVERS AN ARROW'));
+v7.actors.forEach((a, k) => {
+  const y = legY + 62 + k * 14;
+  svg.push(`<line x1="${r1(bx)}" y1="${y - 3}" x2="${r1(bx + 22)}" y2="${y - 3}" stroke="${PAL[actorKey(a.id)]}" stroke-width="1.6"/>`);
+  svg.push(T('t-line', bx + 30, y, a.title));
+  svg.push(T('t-he-s', bx + 30 + a.title.length * 6.4 + 10, y, a.title_he));
+});
+bx = block(1, 'FRAME');
+svg.push(T('t-small', bx, legY + 46, 'SHAPE · WHAT KIND OF THING IT IS'));
+const frameRows = [['HOLDS — AN INPUT, A CHOICE, A RULE', 'box'], ['RUNS — A PROCESS', 'stadium'], ['OUTPUT — O1 TO O8', 'circle'], ['DECLARED, HELD EMPTY', 'empty']];
+frameRows.forEach(([t, k], i) => {
+  const y = legY + 62 + i * 14;
+  if (k === 'circle') svg.push(`<circle cx="${r1(bx + 11)}" cy="${y - 3}" r="5" fill="${WHITE}" stroke="${INK}" stroke-width="1"/>`);
+  else svg.push(`<rect x="${r1(bx)}" y="${y - 8}" width="22" height="10" rx="${k === 'stadium' ? 5 : 1}" fill="${WHITE}" stroke="${k === 'empty' ? MUTED : INK}" stroke-width="1"${k === 'empty' ? ' stroke-dasharray="1.5 3"' : ''}/>`);
+  svg.push(T('t-line', bx + 30, y, t));
+});
+bx = block(2, 'MARK');
+svg.push(T('t-small', bx, legY + 46, 'WHAT THE SMALL SIGNS MEAN'));
+svg.push(`<circle cx="${r1(bx + 11)}" cy="${legY + 59}" r="2.6" fill="${PAL.user}"/>`, T('t-line', bx + 30, legY + 62, 'AN ACTOR ACTS ON THIS NODE DIRECTLY'));
+svg.push(`<circle cx="${r1(bx + 11)}" cy="${legY + 73}" r="6" fill="${INK}"/>`, T('t-delta-s', bx + 11, legY + 75.8, 'Δ', ' text-anchor="middle"'), T('t-line', bx + 30, legY + 76, 'CHANGED SINCE V7 · PROPOSED, NOT RULED'));
+svg.push(`<line x1="${r1(bx)}" y1="${legY + 87}" x2="${r1(bx + 22)}" y2="${legY + 87}" stroke="${INK}" stroke-width="0.9" stroke-dasharray="5 4"/>`, T('t-line', bx + 30, legY + 90, 'A CALL OVER THE NETWORK'));
+svg.push(`<line x1="${r1(bx)}" y1="${legY + 101}" x2="${r1(bx + 22)}" y2="${legY + 101}" stroke="${INK}" stroke-width="0.9" stroke-dasharray="1.5 3"/>`, T('t-line', bx + 30, legY + 104, 'EMBEDDED, OR A FILE CARRIED BY HAND'));
+bx = block(3, 'RUNS ON');
+svg.push(T('t-small', bx, legY + 46, 'THE WORD AT THE FOOT OF EACH NODE'));
+ov.deployment.runtimes.forEach((r, k) => {
+  const cx0 = bx + (k % 2) * (blockW / 2 - 8), y = legY + 62 + Math.floor(k / 2) * 14;
+  svg.push(`<rect x="${r1(cx0)}" y="${y - 8}" width="10" height="10" fill="${r.color}" stroke="${INK}" stroke-width="0.6"/>`);
+  svg.push(T('t-line', cx0 + 16, y, r.short.toUpperCase()));
+});
+svg.push(T('t-reg', LEFT, legY + 132, `${v7.meta.source.toUpperCase()} · DATA POETIKS_SYSTEM_SECTION_DATA_V7.JSON · OVERLAY ${ov.meta.written} · NOTHING HERE IS RULED`));
+svg.push(T('t-reg', W - LEFT, legY + 132, `${v7.meta.title} · ${W} × ${legY + 146}`, ' text-anchor="end"'));
+const H = legY + 146;
 
 // ------------------------------------------------------------- page
 const data = {
@@ -355,9 +467,9 @@ const data = {
   pal: PAL,
 };
 const trackCss = v7.cross_sections.map((c) =>
-  `svg[data-mode="t-${c.id}"] .track-${c.id}{display:inline}svg[data-mode="t-${c.id}"] .node:not([data-tracks~="${c.id}"]){opacity:.2}`).join('\n');
+  `svg[data-mode="t-${c.id}"] .track-${c.id}{display:inline}svg[data-mode="t-${c.id}"] .node:not([data-tracks~="${c.id}"]){opacity:.18}svg[data-mode="t-${c.id}"] .reading:not([data-mode="t-${c.id}"]){opacity:.28}`).join('\n');
 const buttons = [
-  ['section', 'Section'], ['all', 'All connections'],
+  ['section', 'Section'],
   ...v7.cross_sections.map((c) => ['t-' + c.id, c.title.charAt(0) + c.title.slice(1).toLowerCase(), PAL[c.color]]),
   ['runs', 'Where it runs'], ['delta', 'Since v7'],
 ].map(([id, t, color]) => `<button type="button" data-mode="${id}"${id === 'section' ? ' aria-pressed="true"' : ''}>${color ? `<i style="background:${color}"></i>` : ''}${esc(t)}</button>`).join('');
@@ -380,71 +492,101 @@ const html = `<!DOCTYPE html>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>POETIKS system section — checked against code ${esc(ov.meta.written)}</title>
 <meta name="claude:search" content="The POETIKS system section drawn as one interactive sheet: four stages (Map, Encode, Evolution, Decode) across six bands, with every node, connection and track from the section data. Buttons switch between aspects, including where each part runs and what changed since the last version; selecting a box shows what it holds and what it connects to. A system diagram, architecture map and code-check record in one page.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&family=Geist+Mono:wght@400;500&family=Rubik:wght@400;500;700&display=swap" rel="stylesheet">
 <style>
-  :root { --ink:${INK}; --paper:${PAPER}; --muted:${MUTED}; --rule:${RULE}; }
+  :root { --ink:${INK}; --paper:${PAPER}; --muted:${MUTED}; --rule:${RULE}; --sans:${SANS}; --mono:${MONO}; }
   * { box-sizing: border-box; }
-  body { margin:0; background:var(--paper); color:var(--ink); font-family:${SANS}; font-size:15px; line-height:1.5; }
-  header.bar { position:sticky; top:0; z-index:5; background:var(--paper); border-bottom:1px solid var(--rule); padding:10px 20px; display:flex; flex-wrap:wrap; gap:6px; align-items:center; }
-  header.bar span.lab { font-family:${MONO}; font-size:11px; letter-spacing:.08em; color:var(--muted); margin-right:6px; }
-  header.bar button { font:inherit; font-size:13px; padding:5px 10px; border:1px solid var(--ink); background:transparent; color:var(--ink); border-radius:4px; cursor:pointer; display:inline-flex; align-items:center; gap:6px; }
-  header.bar button i { width:9px; height:9px; display:inline-block; }
-  header.bar button[aria-pressed="true"] { background:var(--ink); color:var(--paper); }
-  header.bar button:focus-visible, .node:focus-visible, .host:focus-visible { outline:2px solid ${PAL.architect}; outline-offset:2px; }
-  .stage { display:grid; grid-template-columns:minmax(0,1fr); gap:0; align-items:start; }
-  body.has-panel .stage { grid-template-columns:minmax(0,1fr) 340px; }
-  .canvas { overflow:auto; padding:8px 0 0; }
+  body { margin:0; background:var(--paper); color:var(--ink); font-family:var(--sans); font-size:15px; line-height:1.55; -webkit-font-smoothing:antialiased; }
+  header.bar { position:sticky; top:0; z-index:5; background:var(--paper); border-bottom:1px solid var(--ink); padding:0 24px; display:flex; flex-wrap:wrap; column-gap:2px; align-items:stretch; }
+  header.bar .lab { font-size:10px; font-weight:600; letter-spacing:.18em; color:var(--muted); margin-right:14px; align-self:center; }
+  header.bar button { font:inherit; font-size:12.5px; font-weight:500; letter-spacing:.01em; padding:13px 11px 11px; border:0; border-bottom:2px solid transparent; background:transparent; color:var(--muted); cursor:pointer; display:inline-flex; align-items:center; gap:7px; transition:color .15s, border-color .15s; }
+  header.bar button i { width:7px; height:7px; border-radius:50%; display:inline-block; }
+  header.bar button:hover { color:var(--ink); }
+  header.bar button[aria-pressed="true"] { color:var(--ink); border-bottom-color:var(--ink); }
+  header.bar button:focus-visible, .node:focus-visible, .host:focus-visible, .reading:focus-visible, aside button:focus-visible { outline:2px solid ${PAL.architect}; outline-offset:2px; }
+  header.bar #zoom { margin-left:auto; }
+  .stage { display:grid; grid-template-columns:minmax(0,1fr); align-items:start; }
+  body.has-panel .stage { grid-template-columns:minmax(0,1fr) 348px; }
+  .canvas { overflow:auto; }
   .canvas svg { display:block; width:100%; height:auto; }
   body.zoom .canvas svg { width:${W}px; }
-  aside { display:none; position:sticky; top:52px; max-height:calc(100vh - 52px); overflow:auto; border-left:1px solid var(--rule); padding:18px 20px 40px; }
+  aside { display:none; position:sticky; top:46px; max-height:calc(100vh - 46px); overflow:auto; border-left:1px solid var(--ink); padding:22px 24px 48px; }
   body.has-panel aside { display:block; }
-  aside button.close { float:right; font:inherit; font-size:12px; border:1px solid var(--ink); background:transparent; color:var(--ink); border-radius:4px; padding:2px 8px; cursor:pointer; }
-  header.bar .hint { font-size:12.5px; color:var(--muted); flex-basis:100%; }
-  aside h2 { font-size:17px; margin:0 0 2px; letter-spacing:.02em; }
-  aside .where { font-family:${MONO}; font-size:11px; color:var(--muted); letter-spacing:.05em; margin:0 0 12px; text-transform:uppercase; }
-  aside h4 { font-family:${MONO}; font-size:11px; letter-spacing:.08em; color:var(--muted); margin:16px 0 6px; font-weight:400; text-transform:uppercase; }
+  aside button.close { float:right; font:inherit; font-size:11px; letter-spacing:.12em; text-transform:uppercase; border:0; background:transparent; color:var(--muted); padding:4px 0; cursor:pointer; }
+  aside button.close:hover { color:var(--ink); }
+  aside h2 { font-size:15px; font-weight:700; letter-spacing:.1em; margin:0 0 4px; clear:both; padding-top:6px; }
+  aside .where { font-size:10.5px; letter-spacing:.14em; color:var(--muted); margin:0 0 14px; text-transform:uppercase; }
+  aside h4 { font-size:10px; font-weight:600; letter-spacing:.18em; color:var(--muted); margin:22px 0 4px; text-transform:uppercase; }
   aside ul { margin:0; padding:0; list-style:none; }
-  aside li { font-size:13.5px; padding:4px 0; border-top:1px solid var(--rule); }
-  aside li .k { font-family:${MONO}; font-size:10px; color:var(--muted); margin-left:6px; text-transform:uppercase; }
-  aside li .by { display:inline-block; width:8px; height:8px; margin-right:6px; }
-  aside li.prop { border-left:3px solid var(--ink); padding-left:8px; }
-  aside .src { font-family:${MONO}; font-size:11px; color:var(--muted); word-break:break-word; }
-  aside p { font-size:13.5px; margin:6px 0; }
-  main.notes { max-width:1100px; padding:28px 20px 80px; }
-  main.notes h2 { font-size:20px; margin:28px 0 8px; }
-  main.notes article { border-top:1px solid var(--rule); padding:14px 0; max-width:820px; }
-  main.notes h3 { font-size:16px; margin:0 0 2px; }
-  main.notes .pid { font-family:${MONO}; font-size:12px; background:var(--ink); color:var(--paper); padding:1px 6px; border-radius:3px; margin-right:6px; }
-  main.notes .meta, main.notes .src { font-family:${MONO}; font-size:11.5px; color:var(--muted); }
-  main.notes p { margin:6px 0; }
-  main.notes ul { max-width:820px; padding-left:20px; }
-  main.notes li { margin:5px 0; }
-  .node, .host { cursor:pointer; }
-  .edge { opacity:.36; transition:opacity .12s; }
-  .track { display:none; }
-  .f-rt { display:none; }
-  .node.ghost { opacity:.9; }
-  svg[data-mode="all"] .edge { opacity:.9; }
-  svg[data-mode^="t-"] .edge { opacity:.07; }
+  aside li { font-size:13.5px; line-height:1.45; padding:7px 0; border-top:1px solid var(--rule); }
+  aside li .k { font-size:10px; letter-spacing:.1em; color:var(--muted); margin-left:8px; text-transform:uppercase; white-space:nowrap; }
+  aside li .by { display:inline-block; width:7px; height:7px; border-radius:50%; margin-right:8px; vertical-align:1px; }
+  aside li.variable { color:${PAL.variable}; }
+  aside li.neutral { color:var(--muted); }
+  aside li.prop { border-top-style:dashed; border-top-color:var(--ink); }
+  aside .src { font-family:var(--mono); font-size:11px; line-height:1.6; color:var(--muted); word-break:break-word; }
+  aside p { font-size:13.5px; margin:8px 0; }
+  main.notes { max-width:76ch; padding:56px 24px 96px; }
+  main.notes h2 { font-size:12px; font-weight:700; letter-spacing:.18em; text-transform:uppercase; margin:56px 0 12px; padding-top:14px; border-top:1px solid var(--ink); }
+  main.notes h2:first-child { margin-top:0; }
+  main.notes article { padding:18px 0 6px; }
+  main.notes article + article { border-top:1px solid var(--rule); }
+  main.notes h3 { font-size:18px; font-weight:600; line-height:1.3; margin:0 0 4px; text-wrap:balance; }
+  main.notes .pid { font-size:11px; font-weight:700; letter-spacing:.08em; background:var(--ink); color:var(--paper); padding:2px 7px; margin-right:8px; vertical-align:3px; }
+  main.notes .meta { font-size:12px; letter-spacing:.04em; color:var(--muted); }
+  main.notes .src { font-family:var(--mono); font-size:11.5px; line-height:1.7; color:var(--muted); }
+  main.notes p { margin:10px 0; }
+  main.notes ul { padding-left:18px; }
+  main.notes li { margin:8px 0; }
+  svg text { font-family:var(--sans); fill:var(--ink); }
+  .t-word { font-size:24px; font-weight:700; letter-spacing:4px; }
+  .t-sub { font-size:10.5px; font-weight:500; letter-spacing:2.6px; }
+  .t-reg { font-size:7.6px; letter-spacing:1.5px; fill:var(--muted); }
+  .t-stagenum { font-size:8.6px; font-weight:700; fill:var(--paper); letter-spacing:.4px; }
+  .t-stage { font-size:13px; font-weight:700; letter-spacing:3.4px; }
+  .t-he { font-size:12px; font-weight:500; }
+  .t-he-s { font-size:10px; fill:var(--muted); }
+  .t-small { font-size:7.8px; letter-spacing:1.3px; fill:var(--muted); text-transform:uppercase; }
+  .t-band { font-size:9.4px; font-weight:700; letter-spacing:1.6px; }
+  .t-title { font-size:9.8px; font-weight:600; letter-spacing:.85px; }
+  .t-tag { font-size:7.1px; letter-spacing:.7px; fill:var(--muted); }
+  .t-outnum { font-size:14px; font-weight:700; }
+  .t-delta { font-size:9.5px; font-weight:700; fill:var(--paper); }
+  .t-delta-s { font-size:7.8px; font-weight:700; fill:var(--paper); }
+  .t-read { font-size:8.2px; font-weight:600; letter-spacing:1.4px; }
+  .t-seam { font-size:7.6px; letter-spacing:1.1px; fill:var(--muted); }
+  .t-host { font-size:13px; font-weight:600; }
+  .t-line { font-size:9.2px; letter-spacing:.2px; }
+  .t-note { font-size:9px; fill:var(--muted); }
+  .node, .host, .reading { cursor:pointer; outline-offset:3px; }
+  .edge { opacity:.9; transition:opacity .18s cubic-bezier(.2,.8,.2,1); }
+  .node, .host, .seam, .reading { transition:opacity .18s cubic-bezier(.2,.8,.2,1); }
+  .track, .f-rt { display:none; }
+  .reading:hover line { stroke-width:2; }
+  svg[data-mode^="t-"] .edge { opacity:.08; }
   svg[data-mode="runs"] .f-rt { display:inline; }
-  svg[data-mode="runs"] .f-law { display:none; }
-  svg[data-mode="runs"] .edge { opacity:.08; }
-  svg[data-mode="delta"] .node:not(.delta) { opacity:.2; }
-  svg[data-mode="delta"] .edge { opacity:.05; }
+  svg[data-mode="runs"] .edge { opacity:.14; }
+  svg[data-mode="delta"] .node:not(.delta) { opacity:.18; }
+  svg[data-mode="delta"] .edge { opacity:.06; }
   svg[data-mode="delta"] .edge.ghost { opacity:1; }
   ${trackCss}
-  svg.focus .edge { opacity:.05; }
-  svg.focus .edge.hl { opacity:1; stroke-width:2.2; }
-  svg.focus .node:not(.hl) { opacity:.28; }
-  svg.hostfocus .node:not(.hl) { opacity:.2; }
-  svg.hostfocus .host:not(.hl) { opacity:.35; }
-  svg.hostfocus .seam:not(.hl) { opacity:.15; }
-  .node.sel .outline { stroke-width:2.6; }
-  @media (max-width: 980px) { body.has-panel .stage { grid-template-columns:1fr; } aside { position:static; max-height:none; border-left:0; border-top:1px solid var(--rule); } .canvas svg { min-width:1100px; } }
-  @media (prefers-reduced-motion: reduce) { .edge { transition:none; } }
+  svg.focus .edge { opacity:.06; }
+  svg.focus .edge.hl { opacity:1; stroke-width:1.8; }
+  svg.focus .node:not(.hl) { opacity:.25; }
+  svg.hostfocus .node:not(.hl) { opacity:.18; }
+  svg.hostfocus .edge { opacity:.06; }
+  svg.hostfocus .host:not(.hl) { opacity:.3; }
+  svg.hostfocus .seam:not(.hl) { opacity:.12; }
+  svg.hostfocus .f-rt { display:inline; }
+  .sel .outline { stroke-width:2.6; }
+  @media (max-width: 980px) { body.has-panel .stage { grid-template-columns:1fr; } aside { position:static; max-height:none; border-left:0; border-top:1px solid var(--ink); } .canvas svg { min-width:1180px; } header.bar { padding:0 12px; } }
+  @media (prefers-reduced-motion: reduce) { .edge, .node, .host, .seam, .reading, header.bar button { transition:none; } }
 </style>
 </head>
 <body>
-<header class="bar"><span class="lab">ASPECT</span>${buttons}<button type="button" id="zoom" style="margin-left:auto">Full size</button><span class="hint">Point at a box to see only its own connections; select it for what it holds, what it receives and delivers, and where it runs.</span></header>
+<header class="bar"><span class="lab">READING</span>${buttons}<button type="button" id="zoom">Full size</button></header>
 <div class="stage">
   <div class="canvas">
     <svg id="sheet" data-mode="section" viewBox="0 0 ${W} ${H}" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="POETIKS system section: four stages by six bands, with where each part runs">
@@ -457,7 +599,7 @@ const html = `<!DOCTYPE html>
 </div>
 <main class="notes">
   <h2>Reading the sheet</h2>
-  <p>Columns are the four stages; rows are the six bands. The left stripe of a box is who authored it, and an arrow takes the colour of whoever delivers. The small line at the foot of each box says where that part physically runs; the two rows under the section show those places and how they connect. The buttons at the top switch aspect: one of the six tracks, all connections at once, where it runs, or what changed since v7.</p>
+  <p>Columns are the four stages; rows are the six bands. A frame takes the colour of whoever authored it, and an arrow the colour of whoever delivers. Boxes hold, rounded frames run, numbered circles are the eight outputs. The small line at the foot of each node says where that part physically runs; the two rows under the readings show those places and how they connect. Point at a node to see only its own connections, and select it for what it holds, receives and delivers. The row of readings at the top, or the six lines under the section, switch to one track at a time, to where it runs, or to what changed since v7.</p>
   <h2>What the check found</h2>
   <p>${esc(ov.audit.result)}</p>
   ${changeHtml}
@@ -484,7 +626,7 @@ function showNode(id) {
   const edge = (e, other) => '<li' + (e.ghost ? ' class="prop"' : '') + '><i class="by" style="background:' + D.pal[e.by] + '"></i>' + h(e.verb) + '<span class="k">' + (other === 's' ? 'from ' : 'to ') + h(N[e[other]].title) + '</span></li>';
   let s = '<h2>' + h(n.title) + '</h2><p class="where">' + h(D.stages[n.stage]) + ' · ' + h(D.bands[n.band]) + ' · ' + h(cap(n.actor)) + '</p>';
   if (n.ghost) s += '<p><b>Proposed (' + h(n.proposal) + '), not in v7.</b> Drawn dashed until you rule on it.</p>';
-  s += '<h4>What it holds</h4><ul>' + n.items.map(i => '<li>' + h(i[0]) + '<span class="k">' + h(i[1]) + '</span></li>').join('') +
+  s += '<h4>What it holds</h4><ul>' + n.items.map(i => '<li class="' + h(i[1]) + '">' + h(i[0]) + '<span class="k">' + h(i[1]) + '</span></li>').join('') +
        n.add.map(a => '<li class="prop">' + h(a.item[0]) + '<span class="k">proposed · ' + h(a.p) + '</span></li>').join('') + '</ul>';
   if (n.actedBy.length) s += '<h4>Who acts on it</h4><ul>' + n.actedBy.map(a => '<li><i class="by" style="background:' + D.pal[a.actor] + '"></i>' + h(cap(a.actor)) + ' ' + h(a.verb) + '</li>').join('') + '</ul>';
   if (inn.length) s += '<h4>Receives</h4><ul>' + inn.map(e => edge(e, 's')).join('') + '</ul>';
@@ -545,6 +687,11 @@ document.querySelectorAll('header.bar button[data-mode]').forEach(b => b.addEven
   document.querySelectorAll('header.bar button[data-mode]').forEach(o => o.setAttribute('aria-pressed', String(o === b)));
 }));
 document.getElementById('zoom').addEventListener('click', ev => { const on = document.body.classList.toggle('zoom'); ev.currentTarget.textContent = on ? 'Fit to width' : 'Full size'; });
+sheet.querySelectorAll('.reading').forEach(g => {
+  const go = ev => { ev.stopPropagation(); const cur = sheet.dataset.mode === g.dataset.mode; document.querySelector('header.bar button[data-mode="' + (cur ? 'section' : g.dataset.mode) + '"]').click(); };
+  g.addEventListener('click', go);
+  g.addEventListener('keydown', ev => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); go(ev); } });
+});
 const m = new URLSearchParams(location.search).get('mode');
 if (m) { const b = document.querySelector('header.bar button[data-mode="' + m + '"]'); if (b) b.click(); }
 intro();
@@ -553,4 +700,5 @@ intro();
 </html>
 `;
 fs.writeFileSync(outPath, html);
+if (allocH.shared) console.warn(`note: ${allocH.shared} connector runs share a lane (the gaps between rows are full)`);
 console.log(`wrote ${outPath}: ${nodes.length} nodes (${ghosts.length} proposed), ${flowEdges.length} drawn connections, ${W}x${H}`);

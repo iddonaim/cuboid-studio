@@ -87,42 +87,50 @@
       {
         "id": "browser",
         "title": "Cuboid Studio in the browser",
-        "color": "#DCE8F8"
+        "color": "#DCE8F8",
+        "short": "Browser"
       },
       {
         "id": "function",
         "title": "Vercel function (cuboid-studio api/)",
-        "color": "#B9CFF1"
+        "color": "#B9CFF1",
+        "short": "Vercel function"
       },
       {
         "id": "repo",
         "title": "Authored file or setting shipped with the build",
-        "color": "#ECE9E0"
+        "color": "#ECE9E0",
+        "short": "Shipped with the build"
       },
       {
         "id": "storage",
         "title": "Browser storage / the user's own machine",
-        "color": "#E2E2E2"
+        "color": "#E2E2E2",
+        "short": "User's machine"
       },
       {
         "id": "railway",
         "title": "map-context on Railway",
-        "color": "#E5DCF7"
+        "color": "#E5DCF7",
+        "short": "Railway"
       },
       {
         "id": "firebase",
         "title": "Firebase project (Hosting · Firestore · Storage · Auth)",
-        "color": "#FBDFA8"
+        "color": "#FBDFA8",
+        "short": "Firebase"
       },
       {
         "id": "provider",
         "title": "Model provider (Anthropic · OpenRouter)",
-        "color": "#C5E8E2"
+        "color": "#C5E8E2",
+        "short": "Model provider"
       },
       {
         "id": "geo",
         "title": "Public geo & planning services",
-        "color": "#FFEFB3"
+        "color": "#FFEFB3",
+        "short": "Public service"
       }
     ],
     "node_runtime": {
