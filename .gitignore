@@ -46,3 +46,5 @@ __pycache__/
 
 # Research batch exports — they live on the research-data branch, never main
 /research-data/
+# Resumable work of research:cuts / research:atlas (measurements, pictures)
+/.research-cache/

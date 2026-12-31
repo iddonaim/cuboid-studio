@@ -25,6 +25,8 @@ export interface ExportedTranslation {
   batchId: string;
   baselineTag: string;
   memeId: string;
+  /** sha256 over the meme document's stored fields at run time. */
+  memeContentHash: string | null;
   language: string | null;
   /** "a": both passes live in one call. "c": Pass 1 frozen from an (a) record. */
   cell: 'a' | 'c';
@@ -89,6 +91,7 @@ export function parseExportLines(batchId: string, lines: string[]): Pick<BatchEx
       batchId: String(r.batch_id),
       baselineTag: String(r.baseline_tag ?? ''),
       memeId: String(p.meme_id),
+      memeContentHash: typeof p.meme_content_hash === 'string' ? p.meme_content_hash : null,
       language: p.language ?? null,
       cell,
       pin: cell === 'a' ? replicate : Number(pinText),

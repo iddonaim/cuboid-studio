@@ -362,6 +362,16 @@ beside the export:
   translations only (count the live translation too and it is 75%, because
   the live translation departs from its frozen re-runs in about 12% of
   readings); and the 22° is the site's street grain, the same for every meme.
+- **Cuts as geometry (exploratory)** — `npm run research:cuts` builds every
+  distinct recorded cutter (3,428) on all 70 variations with the app's own
+  `applyLLMOperator` and measures it; `npm run research:atlas` draws the
+  result as `e2-base-001-cut-atlas.pdf`, organised by meme, with the
+  measurements in three CSVs beside it. Exploratory because BASELINE-1 pinned
+  no target cube.
+  The shipped cubes are thin shells (11–15 cm³ of material in a 74 cm³
+  envelope), which is why a cutter placed near the middle so often meets
+  nothing. `npm run research:memes` keeps the batch's 45 meme images beside it
+  (`research-data/e2-base-001-memes/`), each checked against the records.
 
 ---
 
