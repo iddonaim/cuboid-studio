@@ -301,9 +301,7 @@ const defs = ACTORS.map((a) => head(`ah-${a}`, 8, LINE[a]) + head(`ahb-${a}`, 14
 // title block
 svg.push(T('t-word', LEFT, 46, 'POETIKS'));
 svg.push(T('t-sub', LEFT, 72, v7.meta.subtitle));
-svg.push(T('t-reg', W - LEFT, 34, v7.meta.title, ' text-anchor="end"'));
-svg.push(T('t-reg', W - LEFT, 51, `SECTION DATA V7 · 2026-09-05 · ${v7.nodes.length} NODES · ${v7.edges.length} EDGES · ${bands.length} BANDS · ${stages.length} STAGES`, ' text-anchor="end"'));
-svg.push(T('t-reg', W - LEFT, 68, `CHECKED AGAINST CODE ${ov.meta.written} · WHERE IT RUNS ADDED, CANDIDATE`, ' text-anchor="end"'));
+svg.push(T('t-reg', W - LEFT, 72, 'SECTION DATA V7 · 2026-09-05', ' text-anchor="end"'));
 svg.push(`<line x1="${LEFT}" y1="88" x2="${W - LEFT}" y2="88" stroke="${INK}" stroke-width="1"/>`);
 
 // each stage is a white panel under a large name
@@ -421,7 +419,6 @@ const hostLayout = {
 };
 svg.push(T('t-small', LEFT, yA + 10, '07'));
 wrap('WHERE IT RUNS', 13).forEach((ln, k) => svg.push(T('t-band', LEFT, yA + 28 + k * 14, ln)));
-['Added here;', 'not in v7.'].forEach((ln, k) => svg.push(T('t-note', LEFT, yA + 64 + k * 13, ln)));
 svg.push(T('t-small', LEFT, yB + 10, '08'));
 wrap('WHAT IT RELIES ON', 13).forEach((ln, k) => svg.push(T('t-band', LEFT, yB + 28 + k * 14, ln)));
 
@@ -496,39 +493,37 @@ svg.push(`<line x1="${LEFT}" y1="${legY}" x2="${W - LEFT}" y2="${legY}" stroke="
 const blockW = (W - 2 * LEFT) / 4;
 const block = (i, title, sub) => {
   const bx = LEFT + i * blockW;
-  svg.push(T('t-band', bx, legY + 28, title), T('t-note', bx, legY + 46, sub));
-  svg.push(`<line x1="${r1(bx)}" y1="${legY + 56}" x2="${r1(bx + blockW - 36)}" y2="${legY + 56}" stroke="${INK}" stroke-width="0.6"/>`);
+  svg.push(T('t-band', bx, legY + 28, title));
+  svg.push(`<line x1="${r1(bx)}" y1="${legY + 38}" x2="${r1(bx + blockW - 36)}" y2="${legY + 38}" stroke="${INK}" stroke-width="0.6"/>`);
   return bx;
 };
-const legRow = (k) => legY + 78 + k * 20;
-let bx = block(0, 'ACTOR', 'Colour: who authored it, who delivers the arrow');
+const legRow = (k) => legY + 62 + k * 20;
+let bx = block(0, 'ACTOR');
 v7.actors.forEach((a, k) => {
   const key = actorKey(a.id), y = legRow(k);
   svg.push(`<rect x="${r1(bx)}" y="${y - 11}" width="28" height="14" rx="2" fill="${SOLID[key]}"/>`);
   const name = key === 'llm' ? 'LLM' : a.title.charAt(0) + a.title.slice(1).toLowerCase();
   svg.push(T('t-line', bx + 40, y, name), T('t-he-s', bx + 40 + name.length * 6.8 + 14, y, a.title_he));
 });
-bx = block(1, 'FRAME', 'Shape: what kind of thing it is');
-[['Runs: a process', 'run'], ['Holds: an input, a choice, a rule', 'hold'], ['Output: O1 to O8, on the ground line', 'circle'], ['Declared, held empty', 'empty']].forEach(([t, k], i) => {
+bx = block(1, 'FRAME');
+[['Process', 'run'], ['Input, choice or rule', 'hold'], ['Output', 'circle'], ['Held empty', 'empty']].forEach(([t, k], i) => {
   const y = legRow(i);
   if (k === 'circle') svg.push(`<circle cx="${r1(bx + 14)}" cy="${y - 4}" r="7.5" fill="${INK}"/>`);
   else svg.push(`<rect x="${r1(bx)}" y="${y - 11}" width="28" height="14" rx="2" fill="${k === 'run' ? INK : WHITE}" stroke="${INK}" stroke-width="1.6"${k === 'empty' ? ' stroke-dasharray="4 3"' : ''}/>`);
   svg.push(T('t-line', bx + 40, y, t));
 });
-bx = block(2, 'LINE', 'What is drawn, and what waits');
-svg.push(`<line x1="${r1(bx)}" y1="${legRow(0) - 4}" x2="${r1(bx + 28)}" y2="${legRow(0) - 4}" stroke="${INK}" stroke-width="3.2"/>`, T('t-line', bx + 40, legRow(0), 'Into or out of an output, or up from below ground'));
-svg.push(`<line x1="${r1(bx)}" y1="${legRow(1) - 4}" x2="${r1(bx + 28)}" y2="${legRow(1) - 4}" stroke="${INK}" stroke-width="1.3"/>`, T('t-line', bx + 40, legRow(1), 'Every other connection: point at a node to see its own'));
-svg.push(`<rect x="${r1(bx)}" y="${legRow(2) - 11}" width="28" height="14" rx="7" fill="none" stroke="${INK}" stroke-width="1.6"/>`, T('t-line', bx + 40, legRow(2), 'Three states of one composition, connected as one'));
-svg.push(`<circle cx="${r1(bx + 14)}" cy="${legRow(3) - 4}" r="8" fill="${INK}"/>`, T('t-delta-s', bx + 14, legRow(3) - 0.4, 'Δ', ' text-anchor="middle"'), T('t-line', bx + 40, legRow(3), 'Changed since v7: proposed, not ruled'));
-bx = block(3, 'RUNS ON', 'The line at the foot of each node');
+bx = block(2, 'LINE');
+svg.push(`<line x1="${r1(bx)}" y1="${legRow(0) - 4}" x2="${r1(bx + 28)}" y2="${legRow(0) - 4}" stroke="${INK}" stroke-width="3.2"/>`, T('t-line', bx + 40, legRow(0), 'Hand-off at an output, or supply from below'));
+svg.push(`<line x1="${r1(bx)}" y1="${legRow(1) - 4}" x2="${r1(bx + 28)}" y2="${legRow(1) - 4}" stroke="${INK}" stroke-width="1.3"/>`, T('t-line', bx + 40, legRow(1), 'Other connection'));
+svg.push(`<rect x="${r1(bx)}" y="${legRow(2) - 11}" width="28" height="14" rx="7" fill="none" stroke="${INK}" stroke-width="1.6"/>`, T('t-line', bx + 40, legRow(2), 'One composition in three states'));
+svg.push(`<circle cx="${r1(bx + 14)}" cy="${legRow(3) - 4}" r="8" fill="${INK}"/>`, T('t-delta-s', bx + 14, legRow(3) - 0.4, 'Δ', ' text-anchor="middle"'), T('t-line', bx + 40, legRow(3), 'Proposed'));
+bx = block(3, 'RUNS ON');
 ov.deployment.runtimes.forEach((r, k) => {
   const cx0 = bx + (k % 2) * (blockW / 2 - 14), y = legRow(Math.floor(k / 2));
   svg.push(`<rect x="${r1(cx0)}" y="${y - 11}" width="14" height="14" fill="${r.color}" stroke="${INK}" stroke-width="0.8"/>`);
   svg.push(T('t-line', cx0 + 24, y, r.short));
 });
-svg.push(T('t-reg', LEFT, legY + 178, `${v7.meta.source.toUpperCase()} · DATA: SECTION DATA V7 · OVERLAY ${ov.meta.written} · NOTHING HERE IS RULED`));
-svg.push(T('t-reg', W - LEFT, legY + 178, v7.meta.title, ' text-anchor="end"'));
-const H = legY + 196;
+const H = legY + 150;
 
 // ------------------------------------------------------------- page
 const data = {
@@ -552,23 +547,12 @@ const buttons = [
   ['runs', 'Where it runs'], ['delta', 'Since v7'],
 ].map(([id, t, color]) => `<button type="button" data-mode="${id}"${id === 'section' ? ' aria-pressed="true"' : ''}>${color ? `<i style="background:${color}"></i>` : ''}${esc(t)}</button>`).join('');
 
-const changeHtml = ov.audit.changes_since_v7.map((c) => `
-  <article>
-    <h3><span class="pid">${esc(c.id)}</span> ${esc(c.what)}</h3>
-    <p class="meta">${esc(c.date)} · ${esc(c.commit)} · ${c.needs_iddo ? '<b>needs your ruling</b>' : 'no ruling needed'}</p>
-    <p>${esc(c.detail)}</p>
-    <p><b>On the sheet:</b> ${esc(c.v7_effect)}</p>
-    <p><b>Proposed:</b> ${esc(c.proposal)}</p>
-    <p class="src">${c.source.map(esc).join('<br>')}</p>
-  </article>`).join('');
-const li = (arr) => arr.map((t) => `<li>${esc(t)}</li>`).join('');
-
 const html = `<!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>POETIKS system section — checked against code ${esc(ov.meta.written)}</title>
+<title>POETIKS — System Section</title>
 <meta name="claude:search" content="The POETIKS system section drawn as one interactive sheet: four stages (Map, Encode, Evolution, Decode) across six bands, with every node, connection and track from the section data. Buttons switch between aspects, including where each part runs and what changed since the last version; selecting a box shows what it holds and what it connects to. A system diagram, architecture map and code-check record in one page.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -608,18 +592,6 @@ const html = `<!DOCTYPE html>
   aside li.prop { border-top-style:dashed; border-top-color:var(--ink); }
   aside .src { font-family:var(--mono); font-size:11px; line-height:1.6; color:var(--muted); word-break:break-word; }
   aside p { font-size:13.5px; margin:8px 0; }
-  main.notes { max-width:76ch; padding:56px 24px 96px; }
-  main.notes h2 { font-size:12px; font-weight:700; letter-spacing:.18em; text-transform:uppercase; margin:56px 0 12px; padding-top:14px; border-top:1px solid var(--ink); }
-  main.notes h2:first-child { margin-top:0; }
-  main.notes article { padding:18px 0 6px; }
-  main.notes article + article { border-top:1px solid var(--rule); }
-  main.notes h3 { font-size:18px; font-weight:600; line-height:1.3; margin:0 0 4px; text-wrap:balance; }
-  main.notes .pid { font-size:11px; font-weight:700; letter-spacing:.08em; background:var(--ink); color:var(--paper); padding:2px 7px; margin-right:8px; vertical-align:3px; }
-  main.notes .meta { font-size:12px; letter-spacing:.04em; color:var(--muted); }
-  main.notes .src { font-family:var(--mono); font-size:11.5px; line-height:1.7; color:var(--muted); }
-  main.notes p { margin:10px 0; }
-  main.notes ul { padding-left:18px; }
-  main.notes li { margin:8px 0; }
   svg text { font-family:var(--sans); fill:var(--ink); }
   .t-word { font-size:32px; font-weight:700; letter-spacing:5px; }
   .t-sub { font-size:12px; font-weight:500; letter-spacing:2.4px; }
@@ -690,20 +662,6 @@ const html = `<!DOCTYPE html>
   </div>
   <aside id="panel" aria-live="polite"></aside>
 </div>
-<main class="notes">
-  <h2>Reading the sheet</h2>
-  <p>Columns are the four stages; rows are the six bands. The sheet is drawn as a section. The eight outputs sit on one ground line. What runs stands above it as solid blocks, what is held is outlined, and the external band lies below ground. Colour is the actor: who authored a node, who delivers an arrow. Only the hand-offs into and out of the outputs, and what rises from below ground, are drawn at first; point at a node to see all of its own connections, select it for what it holds, receives and delivers, or switch to All connections. The small line at the foot of each node says where that part physically runs; the two rows under the readings show those places and how they connect. The row of readings at the top, or the six lines under the section, switch to one track at a time, to where it runs, or to what changed since v7.</p>
-  <h2>What the check found</h2>
-  <p>${esc(ov.audit.result)}</p>
-  ${changeHtml}
-  <h2>Checked, no change</h2>
-  <ul>${li(ov.audit.checked_no_change)}</ul>
-  <h2>Not checked</h2>
-  <ul>${li(ov.audit.not_checked)}</ul>
-  <h2>How it was checked</h2>
-  <p>${esc(ov.meta.method)}</p>
-  <p class="src">${Object.entries(ov.meta.checked_against).map(([k, v]) => esc(k + ' ' + v)).join('<br>')}</p>
-</main>
 <script>
 const D = ${JSON.stringify(data).replace(/</g, '\\u003c')};
 const sheet = document.getElementById('sheet'), panel = document.getElementById('panel');
@@ -718,13 +676,13 @@ function showNode(id) {
   const inn = D.edges.filter(e => e.t === id), out = D.edges.filter(e => e.s === id);
   const edge = (e, other) => '<li' + (e.ghost ? ' class="prop"' : '') + '><i class="by" style="background:' + D.pal[e.by] + '"></i>' + h(e.verb) + '<span class="k">' + (other === 's' ? 'from ' : 'to ') + h(N[e[other]].title) + '</span></li>';
   let s = '<h2>' + h(n.title) + '</h2><p class="where">' + h(D.stages[n.stage]) + ' · ' + h(D.bands[n.band]) + ' · ' + h(cap(n.actor)) + '</p>';
-  if (n.ghost) s += '<p><b>Proposed (' + h(n.proposal) + '), not in v7.</b> Drawn dashed until you rule on it.</p>';
+  if (n.ghost) s += '<p><b>Proposed.</b></p>';
   s += '<h4>What it holds</h4><ul>' + n.items.map(i => '<li class="' + h(i[1]) + '">' + h(i[0]) + '<span class="k">' + h(i[1]) + '</span></li>').join('') +
        n.add.map(a => '<li class="prop">' + h(a.item[0]) + '<span class="k">proposed · ' + h(a.p) + '</span></li>').join('') + '</ul>';
   if (n.actedBy.length) s += '<h4>Who acts on it</h4><ul>' + n.actedBy.map(a => '<li><i class="by" style="background:' + D.pal[a.actor] + '"></i>' + h(cap(a.actor)) + ' ' + h(a.verb) + '</li>').join('') + '</ul>';
   if (inn.length) s += '<h4>Receives</h4><ul>' + inn.map(e => edge(e, 's')).join('') + '</ul>';
   if (out.length) s += '<h4>Delivers</h4><ul>' + out.map(e => edge(e, 't')).join('') + '</ul>';
-  if (n.rt) s += '<h4>Where it runs</h4><ul>' + n.rt.runs.map(r => '<li>' + h(D.runtimes[r]) + '</li>').join('') + '</ul>' + (n.rt.note ? '<p>' + h(n.rt.note) + '</p>' : '') + '<p class="src">' + n.rt.source.map(h).join('<br>') + '</p>';
+  if (n.rt) s += '<h4>Where it runs</h4><ul>' + n.rt.runs.map(r => '<li>' + h(D.runtimes[r]) + '</li>').join('') + '</ul>' + (n.rt.note ? '<p>' + h(n.rt.note) + '</p>' : '');
   if (n.tracks.length) s += '<h4>Tracks</h4><p>' + n.tracks.map(t => h(D.tracks.find(x => x.id === t).title)).join(' · ') + '</p>';
   open(s);
 }
@@ -733,8 +691,7 @@ function showHost(id) {
   const seams = D.seams.filter(q => q.from === id || q.to === id);
   const name = q => { const o = D.hosts.find(z => z.id === q); return o.title + ' · ' + o.name; };
   open('<h2>' + h(x.name) + '</h2><p class="where">' + h(x.title) + '</p><ul>' + x.lines.map(l => '<li>' + h(l) + '</li>').join('') + '</ul>' +
-    (seams.length ? '<h4>Connections</h4><ul>' + seams.map(q => '<li>' + h(q.label.toLowerCase()) + '<span class="k">' + (q.from === id ? 'to ' + h(name(q.to)) : 'from ' + h(name(q.from))) + '</span>' + (q.note ? '<br>' + h(q.note) : '') + '</li>').join('') + '</ul>' : '<p>No data connection to the other parts.</p>') +
-    '<h4>Read from</h4><p class="src">' + x.source.map(h).join('<br>') + '</p>');
+    (seams.length ? '<h4>Connections</h4><ul>' + seams.map(q => '<li>' + h(q.label.toLowerCase()) + '<span class="k">' + (q.from === id ? 'to ' + h(name(q.to)) : 'from ' + h(name(q.from))) + '</span>' + (q.note ? '<br>' + h(q.note) : '') + '</li>').join('') + '</ul>' : '<p>No data connection to the other parts.</p>'));
 }
 function focusNode(id) {
   sheet.classList.remove('hostfocus'); sheet.classList.toggle('focus', !!id);
