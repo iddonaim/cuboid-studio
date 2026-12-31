@@ -1,0 +1,402 @@
+{
+  "batch_id": "e2-base-001",
+  "export_source": "origin/research-data@6e53061:research-data/e2-base-001/e2-base-001.jsonl.gz",
+  "export_sha256": "1e04ecf6c90396d17469590bbd43f01017c5994a52980be77c0be4539bfb9485",
+  "records": 4950,
+  "distinct_cuts": 3428,
+  "cuts_built": 3428,
+  "geometry_fingerprint": "935160a4af19cd14",
+  "geometry_fingerprint_parts": {
+    "models_v00_v69": "0be05018afee9dce54f6741a5a8b9757cba36e40012f2bc92504df9c9cd800c3",
+    "draco_decoder_wasm": "a680d927bed9cb864ddbd63521868891af2bfbe755092761b4837487618df8ac",
+    "applyOperator_ts": "61712896b54d31ec40043feb8b4af83b1ffbfb337744adde49136eaf30e4c1bd",
+    "csgUtils_ts": "273c4c6e888cf25eaf8b8de853cb410f3dbd0d6c46b2b490bc2ca51e5108d635",
+    "cube_constants_ts": "88131202ed68b3c432ff6d5e4bd2b0047a7f3c15ec7dc76c59bffcdeaa16b0d7",
+    "three": "0.169.0",
+    "three_bvh_csg": "0.0.17",
+    "three_mesh_bvh": "0.7.8"
+  },
+  "cutting_path": "src/lib/operators/applyOperator.ts applyLLMOperator, on cubes from src/lib/cube/csgUtils.ts getVariationGeometryAsync",
+  "reference_solid": "block",
+  "exploratory": "BASELINE-1 pinned no target cube (target_cube: null on every record). Which cube a cut lands on was not declared before the run; every number here is a post-hoc look across all 70 variations.",
+  "definitions": {
+    "cut": "the Pass-2 cutter as recorded: type, proportions, position, rotation — the only fields the app's cutting path reads",
+    "volume_before_mm3": "enclosed volume of the variation's mesh as the app loads it (a thin shell, not a 42 mm solid)",
+    "volume_removed_mm3": "volume_before minus the enclosed volume of the mesh applyLLMOperator returns",
+    "share_removed": "volume_removed / volume_before",
+    "outcome": {
+      "miss": "share_removed < 0.001",
+      "near_total": "share_removed >= 0.95",
+      "partial": "anything between",
+      "csg_error": "the app's subtraction threw and returned the cube uncut"
+    },
+    "block_share": "share of a solid 42 mm block (74088 mm³, not one of the 70) the same cutter removes — the size of the cut regardless of which cube it meets",
+    "cut_surface_triangles": "triangles in the result that came from the cutter (the new surface the cut leaves)"
+  },
+  "variations": [
+    {
+      "id": "v-00",
+      "volume_mm3": 13913.6,
+      "triangles": 29942
+    },
+    {
+      "id": "v-01",
+      "volume_mm3": 12682.7,
+      "triangles": 11188
+    },
+    {
+      "id": "v-02",
+      "volume_mm3": 13412.6,
+      "triangles": 16812
+    },
+    {
+      "id": "v-03",
+      "volume_mm3": 13822.9,
+      "triangles": 13556
+    },
+    {
+      "id": "v-04",
+      "volume_mm3": 13953.7,
+      "triangles": 30872
+    },
+    {
+      "id": "v-05",
+      "volume_mm3": 12339.1,
+      "triangles": 20526
+    },
+    {
+      "id": "v-06",
+      "volume_mm3": 13311.5,
+      "triangles": 25360
+    },
+    {
+      "id": "v-07",
+      "volume_mm3": 14411.3,
+      "triangles": 20300
+    },
+    {
+      "id": "v-08",
+      "volume_mm3": 13225.3,
+      "triangles": 31996
+    },
+    {
+      "id": "v-09",
+      "volume_mm3": 11822.5,
+      "triangles": 7726
+    },
+    {
+      "id": "v-10",
+      "volume_mm3": 12800.9,
+      "triangles": 5056
+    },
+    {
+      "id": "v-11",
+      "volume_mm3": 11877.7,
+      "triangles": 17666
+    },
+    {
+      "id": "v-12",
+      "volume_mm3": 13831.8,
+      "triangles": 11258
+    },
+    {
+      "id": "v-13",
+      "volume_mm3": 13313.6,
+      "triangles": 26234
+    },
+    {
+      "id": "v-14",
+      "volume_mm3": 14133.7,
+      "triangles": 21862
+    },
+    {
+      "id": "v-15",
+      "volume_mm3": 11411,
+      "triangles": 18570
+    },
+    {
+      "id": "v-16",
+      "volume_mm3": 13181.2,
+      "triangles": 24198
+    },
+    {
+      "id": "v-17",
+      "volume_mm3": 13841.6,
+      "triangles": 20924
+    },
+    {
+      "id": "v-18",
+      "volume_mm3": 12478,
+      "triangles": 30252
+    },
+    {
+      "id": "v-19",
+      "volume_mm3": 11784.6,
+      "triangles": 6380
+    },
+    {
+      "id": "v-20",
+      "volume_mm3": 12660.5,
+      "triangles": 6010
+    },
+    {
+      "id": "v-21",
+      "volume_mm3": 11381.3,
+      "triangles": 16322
+    },
+    {
+      "id": "v-22",
+      "volume_mm3": 13689.7,
+      "triangles": 11800
+    },
+    {
+      "id": "v-23",
+      "volume_mm3": 13317.3,
+      "triangles": 25292
+    },
+    {
+      "id": "v-24",
+      "volume_mm3": 13980.4,
+      "triangles": 22510
+    },
+    {
+      "id": "v-25",
+      "volume_mm3": 11374.8,
+      "triangles": 15304
+    },
+    {
+      "id": "v-26",
+      "volume_mm3": 12765.8,
+      "triangles": 13688
+    },
+    {
+      "id": "v-27",
+      "volume_mm3": 10580.1,
+      "triangles": 18042
+    },
+    {
+      "id": "v-28",
+      "volume_mm3": 14187.7,
+      "triangles": 19022
+    },
+    {
+      "id": "v-29",
+      "volume_mm3": 12492,
+      "triangles": 26238
+    },
+    {
+      "id": "v-30",
+      "volume_mm3": 13734.8,
+      "triangles": 23278
+    },
+    {
+      "id": "v-31",
+      "volume_mm3": 12602.1,
+      "triangles": 4236
+    },
+    {
+      "id": "v-32",
+      "volume_mm3": 11226,
+      "triangles": 13452
+    },
+    {
+      "id": "v-33",
+      "volume_mm3": 12400.8,
+      "triangles": 12346
+    },
+    {
+      "id": "v-34",
+      "volume_mm3": 13937.1,
+      "triangles": 20350
+    },
+    {
+      "id": "v-35",
+      "volume_mm3": 12977.9,
+      "triangles": 21886
+    },
+    {
+      "id": "v-36",
+      "volume_mm3": 13984.7,
+      "triangles": 22198
+    },
+    {
+      "id": "v-37",
+      "volume_mm3": 14388.6,
+      "triangles": 14704
+    },
+    {
+      "id": "v-38",
+      "volume_mm3": 13643.3,
+      "triangles": 27534
+    },
+    {
+      "id": "v-39",
+      "volume_mm3": 12791.4,
+      "triangles": 8246
+    },
+    {
+      "id": "v-40",
+      "volume_mm3": 13092.9,
+      "triangles": 3766
+    },
+    {
+      "id": "v-41",
+      "volume_mm3": 12534.6,
+      "triangles": 17296
+    },
+    {
+      "id": "v-42",
+      "volume_mm3": 13809.2,
+      "triangles": 3312
+    },
+    {
+      "id": "v-43",
+      "volume_mm3": 13720.2,
+      "triangles": 19744
+    },
+    {
+      "id": "v-44",
+      "volume_mm3": 14011.4,
+      "triangles": 12496
+    },
+    {
+      "id": "v-45",
+      "volume_mm3": 12666.6,
+      "triangles": 18760
+    },
+    {
+      "id": "v-46",
+      "volume_mm3": 13618.4,
+      "triangles": 13360
+    },
+    {
+      "id": "v-47",
+      "volume_mm3": 12182.1,
+      "triangles": 21844
+    },
+    {
+      "id": "v-48",
+      "volume_mm3": 14700.2,
+      "triangles": 13844
+    },
+    {
+      "id": "v-49",
+      "volume_mm3": 13293.1,
+      "triangles": 24020
+    },
+    {
+      "id": "v-50",
+      "volume_mm3": 14281.8,
+      "triangles": 16390
+    },
+    {
+      "id": "v-51",
+      "volume_mm3": 13134.1,
+      "triangles": 2294
+    },
+    {
+      "id": "v-52",
+      "volume_mm3": 11992.7,
+      "triangles": 14324
+    },
+    {
+      "id": "v-53",
+      "volume_mm3": 12838.1,
+      "triangles": 9666
+    },
+    {
+      "id": "v-54",
+      "volume_mm3": 14359.2,
+      "triangles": 11744
+    },
+    {
+      "id": "v-55",
+      "volume_mm3": 12182.9,
+      "triangles": 17114
+    },
+    {
+      "id": "v-56",
+      "volume_mm3": 13479.8,
+      "triangles": 13810
+    },
+    {
+      "id": "v-57",
+      "volume_mm3": 11258.2,
+      "triangles": 19700
+    },
+    {
+      "id": "v-58",
+      "volume_mm3": 14135.1,
+      "triangles": 14094
+    },
+    {
+      "id": "v-59",
+      "volume_mm3": 13043.8,
+      "triangles": 22570
+    },
+    {
+      "id": "v-60",
+      "volume_mm3": 13710.7,
+      "triangles": 16966
+    },
+    {
+      "id": "v-61",
+      "volume_mm3": 12992.2,
+      "triangles": 2968
+    },
+    {
+      "id": "v-62",
+      "volume_mm3": 11944.5,
+      "triangles": 13180
+    },
+    {
+      "id": "v-63",
+      "volume_mm3": 12694.7,
+      "triangles": 10406
+    },
+    {
+      "id": "v-64",
+      "volume_mm3": 13963.8,
+      "triangles": 11980
+    },
+    {
+      "id": "v-65",
+      "volume_mm3": 13314.5,
+      "triangles": 12334
+    },
+    {
+      "id": "v-66",
+      "volume_mm3": 11354.6,
+      "triangles": 17118
+    },
+    {
+      "id": "v-67",
+      "volume_mm3": 12753.6,
+      "triangles": 13872
+    },
+    {
+      "id": "v-68",
+      "volume_mm3": 14025.6,
+      "triangles": 16028
+    },
+    {
+      "id": "v-69",
+      "volume_mm3": 12731.6,
+      "triangles": 9022
+    }
+  ],
+  "summary": {
+    "cuts": 3428,
+    "pairs": 239960,
+    "miss": 17636,
+    "partial": 222324,
+    "near_total": 0,
+    "csg_error": 0,
+    "cuts_missing_every_cube": 1,
+    "cuts_missing_some_cube": 1232,
+    "records": 4950,
+    "record_pairs": 346500,
+    "record_miss": 26667,
+    "records_missing_some_cube": 1745
+  }
+}
