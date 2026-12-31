@@ -17,6 +17,10 @@
 > (2026-07-22)" at the bottom for merge-seed encoding, provenance capture,
 > the removed Evolve fitness slider, capture metadata, and the Decode plan
 > underlay.
+>
+> **2026-12-27:** the POETIKS system section (data v7, kept in Drive) was
+> checked against the code and given a where-it-runs aspect — see "System
+> section check (2026-12-27)" at the bottom and `docs/system-section/`.
 
 ---
 
@@ -469,3 +473,36 @@ external code review; the body above has been updated where they apply.
 6. **Decode plan underlay.** Raster plan as a locked underlay with persisted
    registration (offset/rotation/scale); saves keep thumbnail + fingerprint
    only, per the encode-photo size policy.
+
+---
+
+## System section check (2026-12-27)
+
+The one diagram of the whole system is the POETIKS **system section** (section
+data v7, 2026-09-05: four stages by six bands, 41 nodes, 78 connections). Its
+data file lives in Drive, not here (`src/research/ontology.ts` says where), and
+every split of the section is drawn from it.
+
+`docs/system-section/` records a check of v7 against the code at `975c045`:
+all nodes and connections still hold. Two things changed since v7 was
+verified (at `5a99300`), neither of them on the sheet yet:
+
+1. **Translation falls back to Anthropic** when OpenRouter is out of credit
+   (Claude models only; the app says so). Encode is unchanged — Anthropic
+   direct unless a request names a model.
+2. **The research harness and its doorway.** `scripts/research` (GitHub
+   Actions, manual runs) runs translation batches (E2) and Evolve replays
+   (E3) outside the app and writes `research_records` / `research_batches`
+   to the shared Firestore. The Evolve panel's "Export frozen state
+   (research)" makes the state file E3 replays; it is the harness's only
+   doorway in the app, and the only place the app reads `memes` straight
+   from Firestore instead of `/api/fetch-memes`.
+
+Item 2 waits for one ruling: add an `evolve_export` node that names the
+harness as what it feeds (as `encode_export` names Grasshopper), or rule both
+out of scope.
+
+The same folder adds a where-it-runs aspect (which host each node runs on,
+with file:line sources), and `scripts/system-section/build.mjs` draws v7 plus
+that overlay as one page. `docs/SYSTEM-STRUCTURE.md` Layer 0 predates both
+changes and omits OpenRouter and the poetiks hub.
