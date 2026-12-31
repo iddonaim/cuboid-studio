@@ -62,8 +62,8 @@ for (const g of ghosts) touched.add(g.id);
 // actor only, three frames (box holds, stadium runs, circle is an output),
 // right-angle connectors.
 const NW = 144, NH = 72, GAP = 22, PAD = 18;
-const LEFT = 24, GUT = 128, TITLE_H = 100, HEAD_H = 70, ROW_H = 138, TOPPAD = 44, LANE = 4;
-const OUT_R = 24, OUT_H = 84; // output circle radius; height it occupies with its caption
+const LEFT = 24, GUT = 128, TITLE_H = 100, HEAD_H = 78, ROW_H = 138, TOPPAD = 44, LANE = 4;
+const OUT_R = 26, OUT_H = 90, OUT_RING = 5; // output circle radius; height it occupies with its caption
 const colX0 = LEFT + GUT;
 const cellNodes = (st, bd) => nodes.filter((n) => n.stage === st && n.band === bd).sort((a, b) => a.slot - b.slot);
 
@@ -118,7 +118,7 @@ function port(n, side, frac) {
     const nudge = side === 'bottom' ? 2 : -2; // keeps a leg leaving one row off a leg entering the next
     if (n.shape === 'circle') {
       const px = n.cx + (frac - 0.5) * 30 + nudge;
-      const dy = Math.sqrt(OUT_R * OUT_R - (px - n.cx) ** 2);
+      const dy = Math.sqrt((OUT_R + OUT_RING) ** 2 - (px - n.cx) ** 2);
       return [px, side === 'top' ? n.cy - dy : n.cy + dy];
     }
     const inset = n.shape === 'stadium' ? 38 : 14;
@@ -126,7 +126,7 @@ function port(n, side, frac) {
   }
   if (n.shape === 'circle') {
     const py = n.cy + (frac - 0.5) * 16;
-    const dx = Math.sqrt(OUT_R * OUT_R - (py - n.cy) ** 2);
+    const dx = Math.sqrt((OUT_R + OUT_RING) ** 2 - (py - n.cy) ** 2);
     return [side === 'left' ? n.cx - dx : n.cx + dx, py];
   }
   const py = n.y + 14 + (n.h - 28) * frac;
@@ -162,7 +162,7 @@ function allocH(g, xa, xb) {
   lane.segs.push([x1, x2]);
   return lane.y;
 }
-const extent = (n) => (n.shape === 'circle' ? [n.cx - 66, n.cx + 66] : [n.x, n.x + NW]);
+const extent = (n) => (n.shape === 'circle' ? [n.cx - OUT_R - OUT_RING - 4, n.cx + OUT_R + OUT_RING + 4] : [n.x, n.x + NW]);
 const vruns = [];
 function allocV(xa, xb, rowA, rowB, yTop, yBot) {
   // The free column that adds the least sideways travel between the two ends.
@@ -229,7 +229,8 @@ const mix = (a, b, t) => '#' + [1, 3, 5].map((i) => Math.round(parseInt(a.slice(
 // The actor colours as given are for swatches; a light one (the yellow) vanishes as a hairline.
 // Lines take the same hue darkened toward ink, fills the same hue thinned toward white.
 const LINE = Object.fromEntries(['architect', 'user', 'llm', 'external'].map((a) => [a, mix(PAL[a], INK, a === 'external' ? 0.42 : 0.2)]));
-const TINT = Object.fromEntries(['architect', 'user', 'llm', 'external'].map((a) => [a, mix(PAL[a], WHITE, 0.87)]));
+const fieldOf = (stageId) => mix(stages.find((st) => st.id === stageId).color, PAPER, 0.7);
+const TINT = Object.fromEntries(['architect', 'user', 'llm', 'external'].map((a) => [a, mix(PAL[a], WHITE, 0.82)]));
 const PROPER = { railway: 'Railway', vercel: 'Vercel', firestore: 'Firestore', firebase: 'Firebase', anthropic: 'Anthropic', openrouter: 'OpenRouter', localstorage: 'localStorage' };
 const tagText = (t) => { const low = t.toLowerCase().replace(/[a-z]+/g, (w) => PROPER[w] ?? w); return /^localStorage/.test(low) ? low : low.charAt(0).toUpperCase() + low.slice(1); };
 const T = (cls, x, y, text, extra = '') => `<text class="${cls}" x="${r1(x)}" y="${r1(y)}"${extra}>${esc(text)}</text>`;
@@ -250,17 +251,17 @@ svg.push(`<line x1="${LEFT}" y1="82" x2="${W - LEFT}" y2="82" stroke="${INK}" st
 
 // stage line, with a numbered marker per stage
 const stageY = headY + 28;
-svg.push(`<line x1="${colX0}" y1="${stageY}" x2="${W - LEFT}" y2="${stageY}" stroke="${INK}" stroke-width="1.6"/>`);
+for (const c of cols) svg.push(`<rect x="${c.x + (c === cols[0] ? 0 : 3)}" y="${stageY + 40}" width="${c.w - (c === cols[0] ? 3 : c === cols.at(-1) ? 3 : 6)}" height="${bandsBottom - stageY - 40}" fill="${fieldOf(c.id)}"/>`);
+svg.push(`<line x1="${colX0}" y1="${stageY}" x2="${W - LEFT}" y2="${stageY}" stroke="${INK}" stroke-width="2.4"/>`);
 for (const c of cols) {
   const [num, ...name] = c.title.split(' ');
-  const mx = c.x + PAD + 11;
-  svg.push(`<circle cx="${mx}" cy="${stageY}" r="13" fill="${INK}"/>`);
-  svg.push(T('t-stagenum', mx, stageY + 3.7, num, ' text-anchor="middle"'));
-  svg.push(`<rect x="${mx + 18}" y="${stageY - 10}" width="${name.join(' ').length * 12.4 + 16}" height="20" fill="${PAPER}"/>`);
-  svg.push(T('t-stage', mx + 26, stageY + 5.2, name.join(' ')));
-  svg.push(T('t-he', mx + 26, stageY + 27, c.title_he));
-  svg.push(T('t-small', mx + 26 + c.title_he.length * 8.2 + 14, stageY + 27, c.subtitle));
-  if (c !== cols[0]) svg.push(`<line x1="${c.x}" y1="${stageY + 8}" x2="${c.x}" y2="${bandsBottom}" stroke="${RULE}" stroke-width="0.8" stroke-dasharray="1 4"/>`);
+  const mx = c.x + PAD + 15;
+  svg.push(`<circle cx="${mx}" cy="${stageY}" r="17" fill="${INK}"/>`);
+  svg.push(T('t-stagenum', mx, stageY + 4.8, num, ' text-anchor="middle"'));
+  svg.push(`<rect x="${mx + 22}" y="${stageY - 14}" width="${name.join(' ').length * 19.5 + 20}" height="28" fill="${PAPER}"/>`);
+  svg.push(T('t-stage', mx + 31, stageY + 8.5, name.join(' ')));
+  svg.push(T('t-he', mx + 31, stageY + 31, c.title_he));
+  svg.push(T('t-small', mx + 31 + c.title_he.length * 8.6 + 14, stageY + 31, c.subtitle));
 }
 // band rules and labels
 bands.forEach((b, i) => {
@@ -275,6 +276,11 @@ bands.forEach((b, i) => {
 });
 svg.push(`<line x1="${LEFT}" y1="${bandsBottom}" x2="${W - LEFT}" y2="${bandsBottom}" stroke="${INK}" stroke-width="0.8"/>`);
 
+// the band the data calls the active-product axis: one heavy line through the outputs
+{
+  const outs = nodes.filter((n) => n.shape === 'circle');
+  if (outs.length) svg.push(`<line class="axis" x1="${colX0}" y1="${r1(outs[0].cy)}" x2="${W - LEFT}" y2="${r1(outs[0].cy)}" stroke="${INK}" stroke-width="6"/>`);
+}
 // tracks drawn through the section (shown only when that reading is on)
 for (const c of v7.cross_sections) {
   const pts = c.nodes.map((id) => nodeById.get(id)).filter(Boolean).map((n) => `${r1(n.cx)} ${r1(n.cy)}`);
@@ -282,7 +288,8 @@ for (const c of v7.cross_sections) {
 }
 // connectors, under the nodes
 for (const e of flowEdges) {
-  svg.push(`<path class="edge${e.ghost ? ' ghost' : ''}" data-s="${e.s}" data-t="${e.t}" d="${e.d}" fill="none" stroke="${LINE[e.by]}" stroke-width="1.2"${e.ghost ? ' stroke-dasharray="3 3"' : ''} marker-end="url(#ah-${e.by})"/>`);
+  const major = nodeById.get(e.s).shape === 'circle' || nodeById.get(e.t).shape === 'circle';
+  svg.push(`<path class="edge${major ? ' major' : ''}${e.ghost ? ' ghost' : ''}" data-s="${e.s}" data-t="${e.t}" d="${e.d}" fill="none" stroke="${LINE[e.by]}" stroke-width="${major ? 1.7 : 1.1}"${e.ghost ? ' stroke-dasharray="3 3"' : ''} marker-end="url(#ah-${e.by})"/>`);
 }
 // nodes
 for (const n of nodes) {
@@ -295,13 +302,14 @@ for (const n of nodes) {
   if (n.shape === 'circle') {
     const c = `cx="${r1(n.cx)}" cy="${r1(n.cy)}"`;
     g.push(`<rect x="${r1(n.cx - 66)}" y="${r1(n.y - 4)}" width="132" height="${OUT_H + 4}" fill="${PAPER}" opacity="0"/>`);
-    g.push(`<circle ${c} r="${OUT_R}" fill="${WHITE}"/><circle class="f-rt" ${c} r="${OUT_R}" fill="${rtFill}"/>`);
-    g.push(`<circle class="outline" ${c} r="${OUT_R}" fill="none" stroke="${actorColor}" stroke-width="2.2"/>`);
-    g.push(`<circle ${c} r="${OUT_R - 4.5}" fill="none" stroke="${INK}" stroke-width="1"/>`);
-    g.push(T('t-outnum', n.cx, n.cy + 6, m ? m[1] : '', ' text-anchor="middle"'));
-    g.push(T('t-title', n.cx, n.y + OUT_R * 2 + 17, m ? m[2] : n.title, ' text-anchor="middle"'));
-    if (n.rt) g.push(T('t-tag', n.cx, n.y + OUT_R * 2 + 31, tagText(n.rt.tag), ' text-anchor="middle"'));
-    (n.actedBy ?? []).forEach((a, k) => g.push(`<circle cx="${r1(n.cx + OUT_R + 8 + k * 10)}" cy="${r1(n.y + 5)}" r="3.4" fill="${PAL[a.actor]}" stroke="${LINE[a.actor]}" stroke-width="0.8"/>`));
+    const field = fieldOf(n.stage);
+    g.push(`<circle ${c} r="${OUT_R + OUT_RING}" fill="${field}"/>`);
+    g.push(`<circle class="outline" ${c} r="${OUT_R + OUT_RING - 1.5}" fill="none" stroke="${actorColor}" stroke-width="2.4"/>`);
+    g.push(`<circle ${c} r="${OUT_R}" fill="${INK}"/>`);
+    g.push(T('t-outnum', n.cx, n.cy + 7.5, m ? m[1] : '', ' text-anchor="middle"'));
+    g.push(T('t-title halo', n.cx, n.y + OUT_R * 2 + 22, m ? m[2] : n.title, ` text-anchor="middle" style="stroke:${field}"`));
+    if (n.rt) g.push(T('t-tag halo', n.cx, n.y + OUT_R * 2 + 36, tagText(n.rt.tag), ` text-anchor="middle" style="stroke:${field}"`));
+    (n.actedBy ?? []).forEach((a, k) => g.push(`<circle cx="${r1(n.cx + OUT_R + OUT_RING + 7 + k * 10)}" cy="${r1(n.y + 4)}" r="3.4" fill="${PAL[a.actor]}" stroke="${LINE[a.actor]}" stroke-width="0.8"/>`));
   } else {
     const rx = n.shape === 'stadium' ? NH / 2 : 3;
     const box = `x="${r1(n.x)}" y="${r1(n.y)}" width="${NW}" height="${NH}" rx="${rx}"`;
@@ -555,15 +563,15 @@ const html = `<!DOCTYPE html>
   .t-word { font-size:28px; font-weight:700; letter-spacing:4px; }
   .t-sub { font-size:12px; font-weight:500; letter-spacing:2.4px; }
   .t-reg { font-size:9px; letter-spacing:1.2px; fill:var(--muted); }
-  .t-stagenum { font-size:10.5px; font-weight:700; fill:var(--paper); letter-spacing:.3px; }
-  .t-stage { font-size:15.5px; font-weight:700; letter-spacing:3.2px; }
+  .t-stagenum { font-size:13.5px; font-weight:700; fill:var(--paper); letter-spacing:.3px; }
+  .t-stage { font-size:24px; font-weight:700; letter-spacing:4px; }
   .t-he { font-size:13.5px; font-weight:500; }
   .t-he-s { font-size:11.5px; fill:var(--muted); }
   .t-small { font-size:9px; letter-spacing:1.1px; fill:var(--muted); text-transform:uppercase; }
-  .t-band { font-size:11px; font-weight:700; letter-spacing:1.3px; }
+  .t-band { font-size:12px; font-weight:700; letter-spacing:1.2px; }
   .t-title { font-size:11.8px; font-weight:600; letter-spacing:.3px; }
   .t-tag { font-size:9.6px; fill:var(--muted); }
-  .t-outnum { font-size:17px; font-weight:700; }
+  .t-outnum { font-size:22px; font-weight:700; fill:var(--paper); }
   .t-delta { font-size:11.5px; font-weight:700; fill:var(--paper); }
   .t-delta-s { font-size:9.5px; font-weight:700; fill:var(--paper); }
   .t-read { font-size:9.8px; font-weight:600; letter-spacing:1px; }
@@ -573,7 +581,9 @@ const html = `<!DOCTYPE html>
   .t-note { font-size:10.5px; fill:var(--muted); }
   .node, .host, .reading { cursor:pointer; outline-offset:3px; }
   .node:focus:not(:focus-visible), .host:focus:not(:focus-visible), .reading:focus:not(:focus-visible) { outline:none; }
-  .edge { opacity:.55; transition:opacity .18s cubic-bezier(.2,.8,.2,1); }
+  .edge { opacity:.5; transition:opacity .18s cubic-bezier(.2,.8,.2,1); }
+  .edge.major { opacity:.85; }
+  .halo { paint-order:stroke; stroke-width:5px; stroke-linejoin:round; }
   .node, .host, .seam, .reading { transition:opacity .18s cubic-bezier(.2,.8,.2,1); }
   .track, .f-rt { display:none; }
   .reading:hover line { stroke-width:2; }
@@ -586,7 +596,8 @@ const html = `<!DOCTYPE html>
   svg[data-mode="delta"] .edge.ghost { opacity:1; }
   ${trackCss}
   svg.focus .edge { opacity:.06; }
-  svg.focus .edge.hl { opacity:1; stroke-width:2.2; }
+  svg.focus .edge.hl { opacity:1; stroke-width:2.4; }
+  svg[data-mode^="t-"] .axis, svg[data-mode="delta"] .axis { opacity:.2; }
   svg.focus .node:not(.hl) { opacity:.25; }
   svg.hostfocus .node:not(.hl) { opacity:.18; }
   svg.hostfocus .edge { opacity:.06; }
