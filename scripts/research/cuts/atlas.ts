@@ -26,10 +26,10 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import type { LLMCutterResult } from '../../../src/lib/operators/types.js';
-import { readBatchExport, type ExportedTranslation } from '../lib/readBatchExport.js';
+import { loadDerivedText, readBatchExport, type ExportedTranslation } from '../lib/readBatchExport.js';
 import { documentHtml, downscaleImages, htmlToPdf } from '../lib/sheet.js';
 import { buildAtlasSheets, type AtlasData, type AtlasMeme, type Picture } from './atlasSheets.js';
-import { cachePath, readCache, type CutResult } from './build.js';
+import { cachePath, readCache, resultsFromCsv } from './build.js';
 import { BLOCK_ID, cutCube, cutterAsResult, geometryFingerprint, loadCubes } from './cubes.js';
 import { canonicalCutter, cutIdOf } from './distinctCuts.js';
 import { classifyOutcome } from './measure.js';
@@ -139,8 +139,25 @@ async function main(): Promise<void> {
 
   const exported = await readBatchExport(dataDir, batchId, REPO_ROOT);
   const { fingerprint } = geometryFingerprint(REPO_ROOT);
-  const results = readCache(cachePath(batchId, fingerprint));
   const cubes = await loadCubes(REPO_ROOT);
+  // Measurements: this machine's build cache when it has them, otherwise the
+  // CSVs committed beside the export (so the atlas can be redrawn without
+  // repeating a two-hour build).
+  let results = readCache(cachePath(batchId, fingerprint));
+  const wantedCuts = new Set(exported.records.map((r) => cutIdOf(canonicalCutter(r.pass2.cutter))));
+  if ([...wantedCuts].some((id) => !results.has(id))) {
+    const measurements = loadDerivedText(dataDir, batchId, `${batchId}-cut-measurements.csv`, REPO_ROOT);
+    const cutsFile = loadDerivedText(dataDir, batchId, `${batchId}-cuts.csv`, REPO_ROOT);
+    const metaFile = loadDerivedText(dataDir, batchId, `${batchId}-cuts.meta.json`, REPO_ROOT);
+    if (measurements && cutsFile) {
+      const builtWith = metaFile ? (JSON.parse(metaFile.text).geometry_fingerprint as string | undefined) : undefined;
+      if (builtWith && builtWith !== fingerprint) {
+        console.log(`note: the committed measurements were built with geometry ${builtWith}; the models or cutting code here are ${fingerprint}. Pictures are drawn with the code here — re-run research:cuts if the two should agree.`);
+      }
+      results = resultsFromCsv(measurements.text, cutsFile.text, cubes.block.volume);
+      console.log(`measurements: ${measurements.source}`);
+    }
+  }
   const variationIds = cubes.variations.map((c) => c.id);
   const volumes = cubes.variations.map((c) => c.volume);
 

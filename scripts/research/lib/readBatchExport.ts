@@ -133,6 +133,21 @@ export function loadExportBytes(dataDir: string, batchId: string, repoRoot: stri
   );
 }
 
+/** A derived text file kept beside the export (a CSV, a meta file): from the
+ *  working copy when it is there, else from the research-data branch. */
+export function loadDerivedText(dataDir: string, batchId: string, fileName: string, repoRoot: string): { text: string; source: string } | null {
+  const file = path.join(dataDir, batchId, fileName);
+  if (fs.existsSync(file)) return { text: fs.readFileSync(file, 'utf8'), source: file };
+  const inRepo = `research-data/${batchId}/${fileName}`;
+  for (const ref of ['origin/research-data', 'research-data']) {
+    try {
+      const text = execFileSync('git', ['show', `${ref}:${inRepo}`], { cwd: repoRoot, maxBuffer: 1 << 30, stdio: ['ignore', 'pipe', 'ignore'] }).toString('utf8');
+      return { text, source: `${ref}:${inRepo}` };
+    } catch { /* try the next ref */ }
+  }
+  return null;
+}
+
 export async function readBatchExport(dataDir: string, batchId: string, repoRoot: string): Promise<BatchExport> {
   const { bytes, source } = loadExportBytes(dataDir, batchId, repoRoot);
   const text = zlib.gunzipSync(bytes).toString('utf8');

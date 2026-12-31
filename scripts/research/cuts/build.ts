@@ -94,6 +94,28 @@ export function readCache(file: string): Map<string, CutResult> {
   return done;
 }
 
+/**
+ * Measurements back out of the committed CSVs — so the atlas can be redrawn
+ * from what is on the research-data branch without repeating the build.
+ * Volumes come back at the CSV's precision (0.1 mm³), which is finer than
+ * anything the atlas draws.
+ */
+export function resultsFromCsv(measurementsCsv: string, cutsCsv: string, blockVolume: number): Map<string, CutResult> {
+  const results = new Map<string, CutResult>();
+  const rows = (csv: string) => csv.split('\n').slice(1).filter((l) => l.trim()).map((l) => l.split(','));
+  const cutsHeader = cutsCsv.split('\n')[0].split(',');
+  const blockColumn = cutsHeader.indexOf('block_share');
+  for (const cells of rows(cutsCsv)) {
+    results.set(cells[0], { cutId: cells[0], block: [Number(cells[blockColumn]) * blockVolume, 0, 0], cubes: [] });
+  }
+  for (const [cutId, , , removed, , triangles, outcome] of rows(measurementsCsv)) {
+    const entry = results.get(cutId);
+    if (!entry) throw new Error(`measurement for ${cutId}, which the cuts file does not list`);
+    entry.cubes.push([Number(removed), Number(triangles), outcome === 'csg_error' ? 1 : 0]);
+  }
+  return results;
+}
+
 // ---------------------------------------------------------------------------
 // Outputs
 // ---------------------------------------------------------------------------

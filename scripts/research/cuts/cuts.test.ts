@@ -6,7 +6,7 @@ import { MeshBVH } from 'three-mesh-bvh';
 import { beforeAll, describe, expect, it } from 'vitest';
 import type { LLMCutterResult } from '../../../src/lib/operators/types';
 import type { ExportedTranslation } from '../lib/readBatchExport';
-import { measureCut, readCache, writeOutputs, type CutResult } from './build';
+import { measureCut, readCache, resultsFromCsv, writeOutputs, type CutResult } from './build';
 import { BLOCK_ID, cutCube, cutterAsResult, geometryFingerprint, loadCubes, type Cube } from './cubes';
 import { canonicalCutter, cutIdOf, distinctCuts } from './distinctCuts';
 import { classifyOutcome, cutSurfaceTriangles, enclosedVolume, MISS_BELOW, NEAR_TOTAL_FROM } from './measure';
@@ -201,6 +201,12 @@ describe('outputs', () => {
     expect(fs.readFileSync(out.recordCuts, 'utf8').trim().split('\n')).toHaveLength(4);
     expect(fs.readFileSync(out.cuts, 'utf8').trim().split('\n')).toHaveLength(3);
     expect(JSON.parse(fs.readFileSync(out.meta, 'utf8')).exploratory).toMatch(/no target cube/);
+    // …and the CSVs read back give the atlas the same measurements
+    const back = resultsFromCsv(fs.readFileSync(out.measurements, 'utf8'), fs.readFileSync(out.cuts, 'utf8'), 74088);
+    for (const cut of cuts) {
+      expect(back.get(cut.cutId)!.cubes).toEqual(results.get(cut.cutId)!.cubes);
+      expect(back.get(cut.cutId)!.block[0]).toBeCloseTo(results.get(cut.cutId)!.block[0], 0);
+    }
     expect(() => writeOutputs({ outDir: dir, batchId: 'b', records, cuts, results: new Map(), variations, blockVolume: 74088, meta: {} })).toThrow(/did not finish/);
   });
 
