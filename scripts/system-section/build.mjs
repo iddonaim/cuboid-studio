@@ -58,21 +58,29 @@ const touched = new Set(ov.audit.changes_since_v7.flatMap((c) => c.touches));
 for (const g of ghosts) touched.add(g.id);
 
 // ---------------------------------------------------------------- layout
-// The drawing follows the v7 plate: white paper, hairlines, colour for the
-// actor only, three frames (box holds, stadium runs, circle is an output),
-// right-angle connectors.
-const NW = 144, NH = 72, GAP = 22, PAD = 18;
-const LEFT = 24, GUT = 128, TITLE_H = 100, HEAD_H = 78, ROW_H = 138, TOPPAD = 44, LANE = 4;
-const OUT_R = 26, OUT_H = 90, OUT_RING = 5; // output circle radius; height it occupies with its caption
+// The sheet is drawn as a section. The eight outputs sit on one ground line;
+// what runs stands above it as solid blocks, what is held is outlined, and
+// the external band lies below ground. Only the hand-offs into and out of
+// the outputs, and what rises from below ground, are drawn by default; every
+// other connection appears when its node is pointed at.
+const LEFT = 24, GUT = 136, PITCH = 158, PAD = 22, GUTTER = 92;
+const HOLD = { w: 140, h: 62 }, RUN = { w: 148, h: 78 };
+const OUT_R = 29, OUT_RING = 6, CAPTION = 52;
+const TITLE_H = 104, HEAD_H = 122, TOPPAD = 48, ROWGAP = 72, LANE = 3.5;
 const colX0 = LEFT + GUT;
 const cellNodes = (st, bd) => nodes.filter((n) => n.stage === st && n.band === bd).sort((a, b) => a.slot - b.slot);
-
+for (const n of nodes) {
+  n.shape = n.solid === 'sphere' ? 'circle' : n.solid === 'cylinder' ? 'run' : 'hold';
+  const d = n.shape === 'run' ? RUN : HOLD;
+  n.w = n.shape === 'circle' ? OUT_R * 2 : d.w;
+  n.h = n.shape === 'circle' ? OUT_R * 2 : d.h;
+}
 let x = colX0;
-const cols = stages.map((st) => {
-  const n = Math.max(...bands.map((b) => cellNodes(st.id, b.id).length), 2);
-  const w = n * NW + (n - 1) * GAP + 2 * PAD;
+const cols = stages.map((st, i) => {
+  const k = Math.max(...bands.map((b) => cellNodes(st.id, b.id).length), 2);
+  const w = (k - 1) * PITCH + RUN.w + 2 * PAD;
   const col = { ...st, x, w, cx: x + w / 2 };
-  x += w;
+  x += w + (i < stages.length - 1 ? GUTTER : 0);
   return col;
 });
 const colX1 = x;
@@ -80,123 +88,170 @@ const IW = colX1 - colX0;
 const W = colX1 + LEFT;
 const headY = TITLE_H;
 const bandsY = headY + HEAD_H;
-const rowTop = (r) => bandsY + TOPPAD + r * ROW_H;
-const bandsBottom = rowTop(bands.length - 1) + NH + 50;
-
+const isOutBand = (b) => nodes.some((n) => n.band === b.id && n.shape === 'circle');
+const rowH = bands.map((b) => Math.max(...nodes.filter((n) => n.band === b.id).map((n) => n.h)));
+const rowY = [];
+{
+  let y = bandsY + TOPPAD;
+  bands.forEach((b, i) => { rowY[i] = y; y += rowH[i] + ROWGAP + (isOutBand(b) ? CAPTION : 0); });
+}
+const rowTop = (r) => rowY[r];
+const rowBottom = (r) => rowY[r] + rowH[r] + (isOutBand(bands[r]) ? CAPTION : 0);
+const bandsBottom = rowY.at(-1) + rowH.at(-1) + 46;
 bands.forEach((bd, bi) => {
   for (const col of cols) {
     const list = cellNodes(col.id, bd.id);
     list.forEach((n, i) => {
-      n.cx = col.cx + (i - (list.length - 1) / 2) * (NW + GAP);
-      n.x = n.cx - NW / 2;
-      n.y = rowTop(bi);
-      n.row = bi;
-      n.shape = n.solid === 'sphere' ? 'circle' : n.solid === 'cylinder' ? 'stadium' : 'box';
-      n.h = n.shape === 'circle' ? OUT_R * 2 : NH;
+      n.cx = col.cx + (i - (list.length - 1) / 2) * PITCH;
+      n.x = n.cx - n.w / 2;
+      n.y = rowTop(bi) + (rowH[bi] - n.h) / 2;
       n.cy = n.y + n.h / 2;
+      n.row = bi;
     });
   }
 });
-const rowBottom = (r) => rowTop(r) + (nodes.some((n) => n.row === r && n.shape === 'circle') ? OUT_H : NH);
+const outRow = bands.findIndex(isOutBand);
+const groundY = rowY[outRow] + rowH[outRow] / 2;
+const earthTop = rowBottom(outRow) + 14;
+
+// Three outputs of one stage are one composition in three states (rulings A07, A08):
+// they are ringed together, and a connection made to all three is drawn once.
+const groups = stages
+  .map((st) => nodes.filter((n) => n.stage === st.id && n.shape === 'circle').sort((a, b) => a.cx - b.cx))
+  .filter((l) => l.length >= 3)
+  .map((l) => {
+    const pad = 9, r = OUT_R + OUT_RING + pad;
+    const gx = l[0].cx - r, gx2 = l.at(-1).cx + r;
+    return { id: 'grp_' + l[0].stage, shape: 'group', members: l.map((n) => n.id), row: l[0].row, stage: l[0].stage, band: l[0].band, x: gx, w: gx2 - gx, y: l[0].cy - r, h: 2 * r, cx: (gx + gx2) / 2, cy: l[0].cy };
+  });
+const drawn = [];
+{
+  const used = new Set();
+  const push = (m, k, v) => (m.get(k) ?? m.set(k, []).get(k)).push(v);
+  for (const g of groups) {
+    const mem = new Set(g.members), into = new Map(), outOf = new Map();
+    flowEdges.forEach((e, i) => {
+      if (mem.has(e.t) && !mem.has(e.s)) push(into, e.s, i);
+      if (mem.has(e.s) && !mem.has(e.t)) push(outOf, e.t, i);
+    });
+    for (const [src, idx] of into) if (new Set(idx.map((i) => flowEdges[i].t)).size === g.members.length) {
+      idx.forEach((i) => used.add(i));
+      drawn.push({ s: src, t: g.id, by: flowEdges[idx[0]].by, ghost: flowEdges[idx[0]].ghost, ids: [[src], g.members] });
+    }
+    for (const [dst, idx] of outOf) if (new Set(idx.map((i) => flowEdges[i].s)).size === g.members.length) {
+      idx.forEach((i) => used.add(i));
+      drawn.push({ s: g.id, t: dst, by: flowEdges[idx[0]].by, ghost: flowEdges[idx[0]].ghost, ids: [g.members, [dst]] });
+    }
+  }
+  flowEdges.forEach((e, i) => { if (!used.has(i)) drawn.push({ s: e.s, t: e.t, by: e.by, ghost: e.ghost, ids: [[e.s], [e.t]] }); });
+}
+const shapeById = new Map([...nodes, ...groups].map((n) => [n.id, n]));
+const isOut = (n) => n.shape === 'circle' || n.shape === 'group';
+for (const e of drawn) {
+  const S = shapeById.get(e.s), Tn = shapeById.get(e.t);
+  e.major = isOut(S) || isOut(Tn) || S.band === 'roots';
+}
 
 // ------------------------------------------------------------- connectors
 const r1 = (v) => Math.round(v * 10) / 10;
-const sidesOf = new Map(nodes.map((n) => [n.id, { top: [], bottom: [], left: [], right: [] }]));
+const sidesOf = new Map([...shapeById.keys()].map((id) => [id, { top: [], bottom: [], left: [], right: [] }]));
 const rowHas = (row, a, b) => nodes.some((n) => n.row === row && n.cx > Math.min(a, b) + 1 && n.cx < Math.max(a, b) - 1);
-for (const e of flowEdges) {
-  const s = nodeById.get(e.s), t = nodeById.get(e.t);
-  if (s.row === t.row) {
-    if (!rowHas(s.row, s.cx, t.cx)) { e.kind = 'side'; e.ss = s.cx < t.cx ? 'right' : 'left'; e.ts = s.cx < t.cx ? 'left' : 'right'; }
+for (const e of drawn) {
+  const S = shapeById.get(e.s), Tn = shapeById.get(e.t);
+  if (S.row === Tn.row) {
+    if (!rowHas(S.row, S.cx, Tn.cx)) { e.kind = 'side'; e.ss = S.cx < Tn.cx ? 'right' : 'left'; e.ts = S.cx < Tn.cx ? 'left' : 'right'; e.onSpine = S.shape === 'circle' && Tn.shape === 'circle'; }
     else { e.kind = 'over'; e.ss = 'top'; e.ts = 'top'; }
-  } else if (t.row > s.row) { e.kind = 'down'; e.ss = 'bottom'; e.ts = 'top'; }
+  } else if (Tn.row > S.row) { e.kind = 'down'; e.ss = 'bottom'; e.ts = 'top'; }
   else { e.kind = 'up'; e.ss = 'top'; e.ts = 'bottom'; }
-  sidesOf.get(s.id)[e.ss].push({ e, end: 's', other: t });
-  sidesOf.get(t.id)[e.ts].push({ e, end: 't', other: s });
+  sidesOf.get(S.id)[e.ss].push({ e, end: 's', other: Tn });
+  sidesOf.get(Tn.id)[e.ts].push({ e, end: 't', other: S });
 }
 function port(n, side, frac) {
+  const R = OUT_R + OUT_RING;
   if (side === 'top' || side === 'bottom') {
-    const nudge = side === 'bottom' ? 2 : -2; // keeps a leg leaving one row off a leg entering the next
+    const nudge = side === 'bottom' ? 2 : -2;
     if (n.shape === 'circle') {
-      const px = n.cx + (frac - 0.5) * 30 + nudge;
-      const dy = Math.sqrt((OUT_R + OUT_RING) ** 2 - (px - n.cx) ** 2);
+      const px = n.cx + (frac - 0.5) * 34 + nudge;
+      const dy = Math.sqrt(R * R - (px - n.cx) ** 2);
       return [px, side === 'top' ? n.cy - dy : n.cy + dy];
     }
-    const inset = n.shape === 'stadium' ? 38 : 14;
-    return [n.x + inset + (NW - 2 * inset) * frac + nudge, side === 'top' ? n.y : n.y + n.h];
+    const inset = n.shape === 'group' ? n.h / 2 + 6 : 16;
+    return [n.x + inset + (n.w - 2 * inset) * frac + nudge, side === 'top' ? n.y : n.y + n.h];
   }
-  if (n.shape === 'circle') {
-    const py = n.cy + (frac - 0.5) * 16;
-    const dx = Math.sqrt((OUT_R + OUT_RING) ** 2 - (py - n.cy) ** 2);
-    return [side === 'left' ? n.cx - dx : n.cx + dx, py];
-  }
-  const py = n.y + 14 + (n.h - 28) * frac;
-  const bulge = n.shape === 'stadium' ? NH / 2 - Math.sqrt((NH / 2) ** 2 - (py - n.cy) ** 2) : 0;
-  return [side === 'left' ? n.x + bulge : n.x + NW - bulge, py];
+  if (n.shape === 'circle') return [side === 'left' ? n.cx - R : n.cx + R, n.cy];
+  if (n.shape === 'group') return [side === 'left' ? n.x : n.x + n.w, n.cy];
+  return [side === 'left' ? n.x : n.x + n.w, n.y + 14 + (n.h - 28) * frac];
 }
-for (const n of nodes) {
-  const sd = sidesOf.get(n.id);
+for (const [id, sd] of sidesOf) {
+  const n = shapeById.get(id);
   for (const side of ['top', 'bottom', 'left', 'right']) {
     const key = side === 'top' || side === 'bottom' ? 'cx' : 'cy';
     const list = sd[side].sort((a, b) => a.other[key] - b.other[key]);
     list.forEach((a, k) => { a.e[a.end + 'p'] = port(n, side, (k + 1) / (list.length + 1)); });
   }
 }
-// Horizontal runs live in lanes in the gap between two rows; long vertical
-// runs live in whatever column of free space clears the rows in between.
-const gapRange = (g) => [g < 0 ? bandsY + 8 : rowBottom(g) + 10, g >= bands.length - 1 ? bandsBottom - 6 : rowTop(g + 1) - 10];
+// Horizontal runs live in lanes in the gap between two rows; long vertical runs
+// take whatever free column clears the rows in between (the gaps between stages first).
+const gapRange = (g) => [g < 0 ? bandsY + 12 : rowBottom(g) + 12, g >= bands.length - 1 ? bandsBottom - 8 : rowTop(g + 1) - 12];
 const laneStore = {};
+let sharedLanes = 0;
 function lanesFor(g) {
   if (!laneStore[g]) {
     const [lo, hi] = gapRange(g);
-    const n = Math.max(1, Math.floor((hi - lo) / LANE) + 1);
-    const start = lo + (hi - lo - (n - 1) * LANE) / 2, mid = (lo + hi) / 2;
-    laneStore[g] = Array.from({ length: n }, (_, i) => ({ y: start + i * LANE, segs: [] })).sort((a, b) => Math.abs(a.y - mid) - Math.abs(b.y - mid));
+    const n = Math.max(3, Math.floor((hi - lo) / LANE) + 1);
+    const start = lo + (hi - lo - (n - 1) * LANE) / 2;
+    laneStore[g] = Array.from({ length: n }, (_, i) => ({ y: start + i * LANE, segs: [] }));
   }
   return laneStore[g];
 }
-function allocH(g, xa, xb) {
-  const x1 = Math.min(xa, xb) - 6, x2 = Math.max(xa, xb) + 6;
-  const L = lanesFor(g);
-  let lane = L.find((l) => l.segs.every(([a, b]) => x2 < a || x1 > b));
-  if (!lane) { lane = L.reduce((m, l) => (l.segs.length < m.segs.length ? l : m)); allocH.shared = (allocH.shared ?? 0) + 1; }
-  lane.segs.push([x1, x2]);
-  return lane.y;
+function allocH(g, xa, xb, wide) {
+  const x1 = Math.min(xa, xb) - 8, x2 = Math.max(xa, xb) + 8;
+  const L = lanesFor(g), mid = (L.length - 1) / 2;
+  const free = (l) => l.segs.every(([a, b]) => x2 < a || x1 > b);
+  const order = [...L.keys()].sort((a, b) => Math.abs(a - mid) - Math.abs(b - mid));
+  if (wide) for (const i of order) if (i >= 1 && i + 1 < L.length && free(L[i - 1]) && free(L[i]) && free(L[i + 1])) {
+    [-1, 0, 1].forEach((k) => L[i + k].segs.push([x1, x2]));
+    return L[i].y;
+  }
+  for (const i of order) if (free(L[i])) { L[i].segs.push([x1, x2]); return L[i].y; }
+  sharedLanes++;
+  L[order[0]].segs.push([x1, x2]);
+  return L[order[0]].y;
 }
-const extent = (n) => (n.shape === 'circle' ? [n.cx - OUT_R - OUT_RING - 4, n.cx + OUT_R + OUT_RING + 4] : [n.x, n.x + NW]);
+const extent = (n) => (n.shape === 'circle' ? [n.cx - OUT_R - OUT_RING - 2, n.cx + OUT_R + OUT_RING + 2] : [n.x, n.x + n.w]);
 const vruns = [];
-function allocV(xa, xb, rowA, rowB, yTop, yBot) {
-  // The free column that adds the least sideways travel between the two ends.
+function allocV(xa, xb, rowA, rowB, yTop, yBot, wide) {
+  const gapX = wide ? 9 : 4, margin = wide ? 10 : 6;
   let best = null;
-  for (let px = colX0 + 4; px <= colX1 - 4; px += LANE) {
-    const cost = Math.abs(px - xa) + Math.abs(px - xb) + Math.abs(px - xb) * 0.01;
+  for (let px = colX0 + 6; px <= colX1 - 6; px += 2) {
+    const cost = Math.abs(px - xa) + Math.abs(px - xb) * 1.01;
     if (best && cost >= best.cost) continue;
-    if (nodes.some((n) => n.row >= rowA && n.row <= rowB && px > extent(n)[0] - 6 && px < extent(n)[1] + 6)) continue;
-    if (!vruns.every((v) => Math.abs(v.x - px) >= LANE || v.y2 < yTop || v.y1 > yBot)) continue;
+    if (nodes.some((n) => n.row >= rowA && n.row <= rowB && px > extent(n)[0] - margin && px < extent(n)[1] + margin)) continue;
+    if (!vruns.every((v) => Math.abs(v.x - px) >= Math.max(gapX, v.gapX) || v.y2 < yTop || v.y1 > yBot)) continue;
     best = { px, cost };
   }
   const px = best ? best.px : xb;
-  vruns.push({ x: px, y1: yTop, y2: yBot });
+  vruns.push({ x: px, y1: yTop, y2: yBot, gapX });
   return px;
 }
 function route(e) {
-  const s = nodeById.get(e.s), t = nodeById.get(e.t);
+  const S = shapeById.get(e.s), Tn = shapeById.get(e.t);
   const [sx, sy] = e.sp, [tx, ty] = e.tp;
   if (e.kind === 'side') return [[sx, sy], [(sx + tx) / 2, sy], [(sx + tx) / 2, ty], [tx, ty]];
-  if (e.kind === 'over') { const y = allocH(s.row - 1, sx, tx); return [[sx, sy], [sx, y], [tx, y], [tx, ty]]; }
+  if (e.kind === 'over') { const y = allocH(S.row - 1, sx, tx, e.major); return [[sx, sy], [sx, y], [tx, y], [tx, ty]]; }
   const down = e.kind === 'down';
-  const g1 = down ? s.row : s.row - 1, g2 = down ? t.row - 1 : t.row;
+  const g1 = down ? S.row : S.row - 1, g2 = down ? Tn.row - 1 : Tn.row;
   if (g1 === g2) {
     if (Math.abs(sx - tx) < 1.5) return [[sx, sy], [sx, ty]];
-    const y = allocH(g1, sx, tx);
+    const y = allocH(g1, sx, tx, e.major);
     return [[sx, sy], [sx, y], [tx, y], [tx, ty]];
   }
-  const rA = Math.min(s.row, t.row) + 1, rB = Math.max(s.row, t.row) - 1;
-  const span = [gapRange(Math.min(g1, g2))[0], gapRange(Math.max(g1, g2))[1]];
-  const xg = allocV(sx, tx, rA, rB, span[0], span[1]);
-  const y1 = allocH(g1, sx, xg), y2 = allocH(g2, xg, tx);
+  const rA = Math.min(S.row, Tn.row) + 1, rB = Math.max(S.row, Tn.row) - 1;
+  const xg = allocV(sx, tx, rA, rB, gapRange(Math.min(g1, g2))[0], gapRange(Math.max(g1, g2))[1], e.major);
+  const y1 = allocH(g1, sx, xg, e.major), y2 = allocH(g2, xg, tx, e.major);
   return [[sx, sy], [sx, y1], [xg, y1], [xg, y2], [tx, y2], [tx, ty]];
 }
-function roundPath(raw, r = 5) {
+function roundPath(raw, r) {
   const pts = [];
   for (const p of raw) if (!pts.length || Math.hypot(p[0] - pts.at(-1)[0], p[1] - pts.at(-1)[1]) > 0.05) pts.push(p);
   let d = `M${r1(pts[0][0])} ${r1(pts[0][1])}`;
@@ -208,8 +263,9 @@ function roundPath(raw, r = 5) {
   }
   return d + ` L${r1(pts.at(-1)[0])} ${r1(pts.at(-1)[1])}`;
 }
-const spanOf = (e) => Math.abs(nodeById.get(e.s).row - nodeById.get(e.t).row) * 2000 + Math.abs(e.sp[0] - e.tp[0]);
-for (const e of [...flowEdges].sort((a, b) => spanOf(a) - spanOf(b))) e.d = roundPath(route(e));
+const spanOf = (e) => Math.abs(shapeById.get(e.s).row - shapeById.get(e.t).row) * 2000 + Math.abs(e.sp[0] - e.tp[0]);
+// the drawn-by-default lines get first choice of the space
+for (const e of [...drawn].sort((a, b) => (b.major - a.major) || spanOf(a) - spanOf(b))) e.d = roundPath(route(e), e.major ? 9 : 5);
 
 // ------------------------------------------------------------- text helpers
 function wrap(text, max) {
@@ -224,112 +280,117 @@ function wrap(text, max) {
 }
 const SANS = `Geist, Rubik, 'Helvetica Neue', Helvetica, Arial, 'Arial Hebrew', sans-serif`;
 const MONO = `'Geist Mono', ui-monospace, 'SF Mono', Menlo, Consolas, monospace`;
-const INK = PAL.ink, PAPER = PAL.paper, WHITE = '#FFFFFF', MUTED = '#65625B', RULE = '#DEDBD1', FAINT = '#ECE9E0';
+const INK = PAL.ink, WHITE = '#FFFFFF', PAPER = '#F1EFE8', MUTED = '#65625B', RULE = '#E2DFD6', EARTH = '#E6E2D7';
 const mix = (a, b, t) => '#' + [1, 3, 5].map((i) => Math.round(parseInt(a.slice(i, i + 2), 16) * (1 - t) + parseInt(b.slice(i, i + 2), 16) * t).toString(16).padStart(2, '0')).join('');
-// The actor colours as given are for swatches; a light one (the yellow) vanishes as a hairline.
-// Lines take the same hue darkened toward ink, fills the same hue thinned toward white.
-const LINE = Object.fromEntries(['architect', 'user', 'llm', 'external'].map((a) => [a, mix(PAL[a], INK, a === 'external' ? 0.42 : 0.2)]));
-const fieldOf = (stageId) => mix(stages.find((st) => st.id === stageId).color, PAPER, 0.7);
-const TINT = Object.fromEntries(['architect', 'user', 'llm', 'external'].map((a) => [a, mix(PAL[a], WHITE, 0.82)]));
+// The actor colours as given, deepened so white type reads on a solid block and a
+// line holds on white. The yellow stays yellow as a fill and deepens only as a line.
+const ACTORS = ['architect', 'user', 'llm', 'external'];
+const LINE = Object.fromEntries(ACTORS.map((a) => [a, mix(PAL[a], INK, a === 'external' ? 0.4 : 0.22)]));
+const SOLID = Object.fromEntries(ACTORS.map((a) => [a, a === 'external' ? PAL[a] : mix(PAL[a], INK, 0.22)]));
+const ONSOLID = Object.fromEntries(ACTORS.map((a) => [a, a === 'external' ? INK : WHITE]));
 const PROPER = { railway: 'Railway', vercel: 'Vercel', firestore: 'Firestore', firebase: 'Firebase', anthropic: 'Anthropic', openrouter: 'OpenRouter', localstorage: 'localStorage' };
 const tagText = (t) => { const low = t.toLowerCase().replace(/[a-z]+/g, (w) => PROPER[w] ?? w); return /^localStorage/.test(low) ? low : low.charAt(0).toUpperCase() + low.slice(1); };
 const T = (cls, x, y, text, extra = '') => `<text class="${cls}" x="${r1(x)}" y="${r1(y)}"${extra}>${esc(text)}</text>`;
 
 // ------------------------------------------------------------- svg: section
 const svg = [];
-const defs = ['architect', 'user', 'llm', 'external', 'ink']
-  .map((a) => `<marker id="ah-${a}" viewBox="0 0 8 8" refX="7.4" refY="4" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse"><path d="M0.6 1 L7.4 4 L0.6 7z" fill="${a === 'ink' ? INK : LINE[a]}"/></marker>`)
-  .join('');
+const head = (id, size, fill) => `<marker id="${id}" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="${size}" markerHeight="${size}" markerUnits="userSpaceOnUse" orient="auto-start-reverse"><path d="M0.5 0.8 L9.5 5 L0.5 9.2z" fill="${fill}"/></marker>`;
+const defs = ACTORS.map((a) => head(`ah-${a}`, 8, LINE[a]) + head(`ahb-${a}`, 14, LINE[a])).join('') + head('ah-ink', 8, INK) + head('ah-paper', 11, WHITE)
+  + `<pattern id="earth" width="9" height="9" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="9" height="9" fill="${EARTH}"/><line x1="0" y1="0" x2="0" y2="9" stroke="#CFCABB" stroke-width="1.4"/></pattern>`;
 
 // title block
-svg.push(T('t-word', LEFT, 42, 'POETIKS'));
-svg.push(T('t-sub', LEFT, 66, v7.meta.subtitle));
-svg.push(T('t-reg', W - LEFT, 32, v7.meta.title, ' text-anchor="end"'));
-svg.push(T('t-reg', W - LEFT, 49, `SECTION DATA V7 · 2026-09-05 · ${v7.nodes.length} NODES · ${v7.edges.length} EDGES · ${bands.length} BANDS · ${stages.length} STAGES`, ' text-anchor="end"'));
-svg.push(T('t-reg', W - LEFT, 66, `CHECKED AGAINST CODE ${ov.meta.written} · WHERE IT RUNS ADDED, CANDIDATE`, ' text-anchor="end"'));
-svg.push(`<line x1="${LEFT}" y1="82" x2="${W - LEFT}" y2="82" stroke="${INK}" stroke-width="1"/>`);
+svg.push(T('t-word', LEFT, 46, 'POETIKS'));
+svg.push(T('t-sub', LEFT, 72, v7.meta.subtitle));
+svg.push(T('t-reg', W - LEFT, 34, v7.meta.title, ' text-anchor="end"'));
+svg.push(T('t-reg', W - LEFT, 51, `SECTION DATA V7 · 2026-09-05 · ${v7.nodes.length} NODES · ${v7.edges.length} EDGES · ${bands.length} BANDS · ${stages.length} STAGES`, ' text-anchor="end"'));
+svg.push(T('t-reg', W - LEFT, 68, `CHECKED AGAINST CODE ${ov.meta.written} · WHERE IT RUNS ADDED, CANDIDATE`, ' text-anchor="end"'));
+svg.push(`<line x1="${LEFT}" y1="88" x2="${W - LEFT}" y2="88" stroke="${INK}" stroke-width="1"/>`);
 
-// stage line, with a numbered marker per stage
-const stageY = headY + 28;
-for (const c of cols) svg.push(`<rect x="${c.x + (c === cols[0] ? 0 : 3)}" y="${stageY + 40}" width="${c.w - (c === cols[0] ? 3 : c === cols.at(-1) ? 3 : 6)}" height="${bandsBottom - stageY - 40}" fill="${fieldOf(c.id)}"/>`);
-svg.push(`<line x1="${colX0}" y1="${stageY}" x2="${W - LEFT}" y2="${stageY}" stroke="${INK}" stroke-width="2.4"/>`);
+// each stage is a white panel under a large name
 for (const c of cols) {
   const [num, ...name] = c.title.split(' ');
-  const mx = c.x + PAD + 15;
-  svg.push(`<circle cx="${mx}" cy="${stageY}" r="17" fill="${INK}"/>`);
-  svg.push(T('t-stagenum', mx, stageY + 4.8, num, ' text-anchor="middle"'));
-  svg.push(`<rect x="${mx + 22}" y="${stageY - 14}" width="${name.join(' ').length * 19.5 + 20}" height="28" fill="${PAPER}"/>`);
-  svg.push(T('t-stage', mx + 31, stageY + 8.5, name.join(' ')));
-  svg.push(T('t-he', mx + 31, stageY + 31, c.title_he));
-  svg.push(T('t-small', mx + 31 + c.title_he.length * 8.6 + 14, stageY + 31, c.subtitle));
+  svg.push(`<rect x="${c.x}" y="${bandsY - 10}" width="${c.w}" height="${bandsBottom - bandsY + 10}" fill="${WHITE}"/>`);
+  svg.push(`<rect x="${c.x}" y="${bandsY - 18}" width="${c.w}" height="8" fill="${c.color}"/>`);
+  svg.push(`<circle cx="${c.x + 24}" cy="${headY + 36}" r="24" fill="${INK}"/>`);
+  svg.push(T('t-stagenum', c.x + 24, headY + 43, num, ' text-anchor="middle"'));
+  svg.push(T('t-stage', c.x + 62, headY + 53, name.join(' ')));
+  svg.push(T('t-he', c.x + 62, headY + 84, c.title_he));
+  svg.push(T('t-small', c.x + 62 + c.title_he.length * 10.5 + 16, headY + 83, c.subtitle));
 }
+// below the ground line: the external band, hatched as earth
+svg.push(`<rect x="${LEFT}" y="${r1(earthTop)}" width="${W - 2 * LEFT}" height="${r1(bandsBottom - earthTop)}" fill="url(#earth)"/>`);
 // band rules and labels
 bands.forEach((b, i) => {
-  const y = i === 0 ? bandsY : (rowBottom(i - 1) + rowTop(i)) / 2;
-  if (i > 0) svg.push(`<line x1="${LEFT}" y1="${r1(y)}" x2="${W - LEFT}" y2="${r1(y)}" stroke="${RULE}" stroke-width="0.8"/>`);
+  if (i > 0 && i !== outRow + 1) {
+    const y = (rowBottom(i - 1) + rowTop(i)) / 2;
+    for (const c of cols) svg.push(`<line x1="${c.x}" y1="${r1(y)}" x2="${c.x + c.w}" y2="${r1(y)}" stroke="${RULE}" stroke-width="1"/>`);
+  }
   const [num, ...rest] = b.title.split(' ');
-  const ty = rowTop(i) + 9;
+  const ty = i === outRow ? groundY - 62 : rowTop(i) + 10;
   const bl = wrap(rest.join(' '), 13);
   svg.push(T('t-small', LEFT, ty, num));
-  bl.forEach((ln, k) => svg.push(T('t-band', LEFT, ty + 18 + k * 14, ln)));
-  svg.push(T('t-he-s', LEFT, ty + 18 + bl.length * 14 + 4, b.title_he));
+  bl.forEach((ln, k) => svg.push(T('t-band', LEFT, ty + 19 + k * 15, ln)));
+  svg.push(T('t-he-s', LEFT, ty + 19 + bl.length * 15 + 5, b.title_he));
 });
-svg.push(`<line x1="${LEFT}" y1="${bandsBottom}" x2="${W - LEFT}" y2="${bandsBottom}" stroke="${INK}" stroke-width="0.8"/>`);
+svg.push(`<line x1="${LEFT}" y1="${bandsBottom}" x2="${W - LEFT}" y2="${bandsBottom}" stroke="${INK}" stroke-width="1"/>`);
 
-// the band the data calls the active-product axis: one heavy line through the outputs
-{
-  const outs = nodes.filter((n) => n.shape === 'circle');
-  if (outs.length) svg.push(`<line class="axis" x1="${colX0}" y1="${r1(outs[0].cy)}" x2="${W - LEFT}" y2="${r1(outs[0].cy)}" stroke="${INK}" stroke-width="6"/>`);
-}
 // tracks drawn through the section (shown only when that reading is on)
 for (const c of v7.cross_sections) {
   const pts = c.nodes.map((id) => nodeById.get(id)).filter(Boolean).map((n) => `${r1(n.cx)} ${r1(n.cy)}`);
-  svg.push(`<path class="track track-${c.id}" d="M${pts.join(' L')}" fill="none" stroke="${PAL[c.color]}" stroke-width="7" stroke-linejoin="round" stroke-linecap="round" opacity="0.4"/>`);
+  svg.push(`<path class="track track-${c.id}" d="M${pts.join(' L')}" fill="none" stroke="${PAL[c.color]}" stroke-width="9" stroke-linejoin="round" stroke-linecap="round" opacity="0.45"/>`);
 }
-// connectors, under the nodes
-for (const e of flowEdges) {
-  const major = nodeById.get(e.s).shape === 'circle' || nodeById.get(e.t).shape === 'circle';
-  svg.push(`<path class="edge${major ? ' major' : ''}${e.ghost ? ' ghost' : ''}" data-s="${e.s}" data-t="${e.t}" d="${e.d}" fill="none" stroke="${LINE[e.by]}" stroke-width="${major ? 1.7 : 1.1}"${e.ghost ? ' stroke-dasharray="3 3"' : ''} marker-end="url(#ah-${e.by})"/>`);
+// connectors
+for (const e of drawn.filter((q) => !q.onSpine)) {
+  const cls = ['edge', e.major ? 'major' : '', e.ghost ? 'ghost' : ''].filter(Boolean).join(' ');
+  svg.push(`<path class="${cls}" data-s="${e.ids[0].join(' ')}" data-t="${e.ids[1].join(' ')}" d="${e.d}" fill="none" stroke="${LINE[e.by]}" stroke-width="${e.major ? 3.2 : 1.3}"${e.ghost ? ` stroke-dasharray="${e.major ? '7 6' : '3 3'}"` : ''} marker-end="url(#${e.major ? 'ahb' : 'ah'}-${e.by})"/>`);
+}
+// the ground line: the band the data calls the active-product axis
+svg.push(`<line class="axis" x1="${colX0 - 14}" y1="${r1(groundY)}" x2="${W - LEFT}" y2="${r1(groundY)}" stroke="${INK}" stroke-width="9"/>`);
+for (const e of drawn.filter((q) => q.onSpine)) {
+  svg.push(`<path class="edge major spine" data-s="${e.ids[0].join(' ')}" data-t="${e.ids[1].join(' ')}" d="M${r1(e.sp[0] + 4)} ${r1(groundY)} L${r1(e.tp[0] + (e.tp[0] < e.sp[0] ? 3 : -3))} ${r1(groundY)}" fill="none" stroke="${WHITE}" stroke-width="2.4" marker-end="url(#ah-paper)"/>`);
+}
+for (const g of groups) {
+  svg.push(`<rect class="group" x="${r1(g.x)}" y="${r1(g.y)}" width="${r1(g.w)}" height="${r1(g.h)}" rx="${r1(g.h / 2)}" fill="none" stroke="${INK}" stroke-width="1.6"/>`);
 }
 // nodes
 for (const n of nodes) {
-  const actorColor = LINE[n.actor], actorTint = TINT[n.actor];
+  const line = LINE[n.actor];
   const rtFill = n.rt ? runtimeById.get(n.rt.runs[0]).color : WHITE;
   const unfilled = n.fill === 'empty' || n.ghost;
-  const cls = ['node', n.shape, n.ghost ? 'ghost' : '', touched.has(n.id) ? 'delta' : ''].filter(Boolean).join(' ');
+  const solid = n.shape === 'run' && !unfilled;
+  const cls = ['node', n.shape, solid ? 'solid' : '', n.ghost ? 'ghost' : '', touched.has(n.id) ? 'delta' : ''].filter(Boolean).join(' ');
   const g = [`<g class="${cls}" data-id="${n.id}" data-tracks="${n.tracks.join(' ')}" data-rt="${n.rt ? n.rt.runs.join(' ') : ''}" tabindex="0" role="button" aria-label="${esc(n.title)}">`];
   const m = /^O(\d) — (.+)$/.exec(n.title);
   if (n.shape === 'circle') {
     const c = `cx="${r1(n.cx)}" cy="${r1(n.cy)}"`;
-    g.push(`<rect x="${r1(n.cx - 66)}" y="${r1(n.y - 4)}" width="132" height="${OUT_H + 4}" fill="${PAPER}" opacity="0"/>`);
-    const field = fieldOf(n.stage);
-    g.push(`<circle ${c} r="${OUT_R + OUT_RING}" fill="${field}"/>`);
-    g.push(`<circle class="outline" ${c} r="${OUT_R + OUT_RING - 1.5}" fill="none" stroke="${actorColor}" stroke-width="2.4"/>`);
+    g.push(`<circle ${c} r="${OUT_R + OUT_RING}" fill="${WHITE}"/>`);
+    g.push(`<circle class="outline" ${c} r="${OUT_R + OUT_RING - 1.6}" fill="none" stroke="${line}" stroke-width="3"/>`);
     g.push(`<circle ${c} r="${OUT_R}" fill="${INK}"/>`);
-    g.push(T('t-outnum', n.cx, n.cy + 7.5, m ? m[1] : '', ' text-anchor="middle"'));
-    g.push(T('t-title halo', n.cx, n.y + OUT_R * 2 + 22, m ? m[2] : n.title, ` text-anchor="middle" style="stroke:${field}"`));
-    if (n.rt) g.push(T('t-tag halo', n.cx, n.y + OUT_R * 2 + 36, tagText(n.rt.tag), ` text-anchor="middle" style="stroke:${field}"`));
-    (n.actedBy ?? []).forEach((a, k) => g.push(`<circle cx="${r1(n.cx + OUT_R + OUT_RING + 7 + k * 10)}" cy="${r1(n.y + 4)}" r="3.4" fill="${PAL[a.actor]}" stroke="${LINE[a.actor]}" stroke-width="0.8"/>`));
+    g.push(T('t-outnum', n.cx, n.cy + 9, m ? m[1] : '', ' text-anchor="middle"'));
+    g.push(T('t-title halo', n.cx, n.cy + OUT_R + OUT_RING + 30, m ? m[2] : n.title, ' text-anchor="middle"'));
+    if (n.rt) g.push(T('t-tag halo', n.cx, n.cy + OUT_R + OUT_RING + 44, tagText(n.rt.tag), ' text-anchor="middle"'));
+    (n.actedBy ?? []).forEach((a, k) => g.push(`<circle cx="${r1(n.cx + OUT_R + OUT_RING + 8 + k * 11)}" cy="${r1(n.y - 2)}" r="4" fill="${PAL[a.actor]}" stroke="${WHITE}" stroke-width="1.2"/>`));
   } else {
-    const rx = n.shape === 'stadium' ? NH / 2 : 3;
-    const box = `x="${r1(n.x)}" y="${r1(n.y)}" width="${NW}" height="${NH}" rx="${rx}"`;
-    g.push(`<rect ${box} fill="${PAPER}"/><rect class="f-law" ${box} fill="${unfilled ? PAPER : actorTint}"/><rect class="f-rt" ${box} fill="${rtFill}"/>`);
-    g.push(`<rect class="outline" ${box} fill="none" stroke="${actorColor}" stroke-width="1.5"${unfilled ? ' stroke-dasharray="4 3.5"' : ''}/>`);
-    const lines = wrap(n.title, n.shape === 'stadium' ? 14 : 15).slice(0, 3);
-    const y0 = n.y + (n.rt ? 31 : 40) - (lines.length - 1) * 7;
-    lines.forEach((ln, k) => g.push(T('t-title', n.cx, y0 + k * 14, ln, ' text-anchor="middle"')));
-    if (n.rt) g.push(T('t-tag', n.cx, n.y + NH - 9, tagText(n.rt.tag), ' text-anchor="middle"'));
-    const inset = n.shape === 'stadium' ? 30 : 10;
-    (n.actedBy ?? []).forEach((a, k) => g.push(`<circle cx="${r1(n.x + NW - inset - k * 10)}" cy="${r1(n.y + 10)}" r="3.4" fill="${PAL[a.actor]}" stroke="${LINE[a.actor]}" stroke-width="0.8"/>`));
+    const box = `x="${r1(n.x)}" y="${r1(n.y)}" width="${n.w}" height="${n.h}" rx="${solid ? 5 : 3}"`;
+    g.push(`<rect ${box} fill="${WHITE}"/>`);
+    if (solid) g.push(`<rect class="f-law" ${box} fill="${SOLID[n.actor]}"/>`);
+    g.push(`<rect class="f-rt" ${box} fill="${rtFill}"/>`);
+    g.push(`<rect class="outline" ${box} fill="none" stroke="${line}" stroke-width="2.2"${unfilled ? ' stroke-dasharray="6 5"' : ''}/>`);
+    const lines = wrap(n.title, 15).slice(0, 3);
+    const inv = solid ? ` style="fill:${ONSOLID[n.actor]}"` : '';
+    const y0 = n.y + n.h / 2 + (n.rt ? -4 : 5) - (lines.length - 1) * 7.5;
+    lines.forEach((ln, k) => g.push(T(solid ? 't-title on' : 't-title', n.cx, y0 + k * 15, ln, ` text-anchor="middle"${inv}`)));
+    if (n.rt) g.push(T(solid ? 't-tag on' : 't-tag', n.cx, n.y + n.h - 10, tagText(n.rt.tag), ` text-anchor="middle"${inv}`));
+    (n.actedBy ?? []).forEach((a, k) => g.push(`<circle cx="${r1(n.x + n.w - 11 - k * 11)}" cy="${r1(n.y + 11)}" r="4" fill="${PAL[a.actor]}" stroke="${WHITE}" stroke-width="1.2"/>`));
     if (additions.has(n.id) || n.ghost) {
-      const bx = n.x + NW - (n.shape === 'stadium' ? 8 : 0), by = n.shape === 'stadium' ? n.y + 10 : n.y + NH;
-      g.push(`<circle cx="${r1(bx)}" cy="${r1(by)}" r="9" fill="${INK}"/>`);
-      g.push(T('t-delta', bx, by + 4, 'Δ', ' text-anchor="middle"'));
+      g.push(`<circle cx="${r1(n.x + n.w)}" cy="${r1(n.y + n.h)}" r="10" fill="${INK}"/>`);
+      g.push(T('t-delta', n.x + n.w, n.y + n.h + 4.4, 'Δ', ' text-anchor="middle"'));
     }
   }
   g.push('</g>');
   svg.push(g.join(''));
 }
+if (sharedLanes) console.warn(`note: ${sharedLanes} connector runs share a lane`);
 
 // ------------------------------------------------------------- svg: the six readings
 const readY = bandsBottom + 34;
@@ -341,7 +402,7 @@ v7.cross_sections.forEach((c, i) => {
   g.push(`<rect x="${LEFT}" y="${y - 10.5}" width="${W - 2 * LEFT}" height="21" fill="${PAPER}"/>`);
   g.push(`<text class="t-read" x="${LEFT}" y="${y + 3.4}" style="fill:${mix(PAL[c.color], INK, 0.35)}">${esc(c.title)}</text>`);
   g.push(`<line x1="${r1(Math.min(...xs))}" y1="${y}" x2="${r1(Math.max(...xs))}" y2="${y}" stroke="${PAL[c.color]}" stroke-width="1.6"/>`);
-  for (const px of xs) g.push(`<circle cx="${r1(px)}" cy="${y}" r="4" fill="${PAL[c.color]}"/>`);
+  for (const px of xs) g.push(`<circle cx="${r1(px)}" cy="${y}" r="4.5" fill="${PAL[c.color]}"/>`);
   g.push(T('t-small', W - LEFT, y + 3.4, String(xs.length), ' text-anchor="end"'));
   g.push('</g>');
   svg.push(g.join(''));
@@ -430,44 +491,44 @@ for (const h of ov.deployment.hosts) {
 }
 
 // ------------------------------------------------------------- svg: register
-const legY = yB + HB + 38;
+const legY = yB + HB + 40;
 svg.push(`<line x1="${LEFT}" y1="${legY}" x2="${W - LEFT}" y2="${legY}" stroke="${INK}" stroke-width="1"/>`);
 const blockW = (W - 2 * LEFT) / 4;
 const block = (i, title, sub) => {
   const bx = LEFT + i * blockW;
-  svg.push(T('t-band', bx, legY + 26, title), T('t-note', bx, legY + 43, sub));
-  svg.push(`<line x1="${r1(bx)}" y1="${legY + 52}" x2="${r1(bx + blockW - 32)}" y2="${legY + 52}" stroke="${RULE}" stroke-width="1"/>`);
+  svg.push(T('t-band', bx, legY + 28, title), T('t-note', bx, legY + 46, sub));
+  svg.push(`<line x1="${r1(bx)}" y1="${legY + 56}" x2="${r1(bx + blockW - 36)}" y2="${legY + 56}" stroke="${INK}" stroke-width="0.6"/>`);
   return bx;
 };
-const rowY = (k) => legY + 72 + k * 18;
-let bx = block(0, 'ACTOR', 'Colour: who authored a frame, who delivers an arrow');
+const legRow = (k) => legY + 78 + k * 20;
+let bx = block(0, 'ACTOR', 'Colour: who authored it, who delivers the arrow');
 v7.actors.forEach((a, k) => {
-  const key = actorKey(a.id), y = rowY(k);
-  svg.push(`<rect x="${r1(bx)}" y="${y - 10}" width="26" height="13" rx="2" fill="${TINT[key]}" stroke="${LINE[key]}" stroke-width="1.5"/>`);
+  const key = actorKey(a.id), y = legRow(k);
+  svg.push(`<rect x="${r1(bx)}" y="${y - 11}" width="28" height="14" rx="2" fill="${SOLID[key]}"/>`);
   const name = key === 'llm' ? 'LLM' : a.title.charAt(0) + a.title.slice(1).toLowerCase();
-  svg.push(T('t-line', bx + 36, y, name), T('t-he-s', bx + 36 + name.length * 6.2 + 12, y, a.title_he));
+  svg.push(T('t-line', bx + 40, y, name), T('t-he-s', bx + 40 + name.length * 6.8 + 14, y, a.title_he));
 });
 bx = block(1, 'FRAME', 'Shape: what kind of thing it is');
-[['Holds: an input, a choice, a rule', 'box'], ['Runs: a process', 'stadium'], ['Output: O1 to O8', 'circle'], ['Declared, held empty', 'empty']].forEach(([t, k], i) => {
-  const y = rowY(i);
-  if (k === 'circle') svg.push(`<circle cx="${r1(bx + 13)}" cy="${y - 3.5}" r="6.5" fill="${WHITE}" stroke="${INK}" stroke-width="1.3"/>`);
-  else svg.push(`<rect x="${r1(bx)}" y="${y - 10}" width="26" height="13" rx="${k === 'stadium' ? 6.5 : 2}" fill="${k === 'empty' ? PAPER : WHITE}" stroke="${INK}" stroke-width="1.3"${k === 'empty' ? ' stroke-dasharray="4 3"' : ''}/>`);
-  svg.push(T('t-line', bx + 36, y, t));
+[['Runs: a process', 'run'], ['Holds: an input, a choice, a rule', 'hold'], ['Output: O1 to O8, on the ground line', 'circle'], ['Declared, held empty', 'empty']].forEach(([t, k], i) => {
+  const y = legRow(i);
+  if (k === 'circle') svg.push(`<circle cx="${r1(bx + 14)}" cy="${y - 4}" r="7.5" fill="${INK}"/>`);
+  else svg.push(`<rect x="${r1(bx)}" y="${y - 11}" width="28" height="14" rx="2" fill="${k === 'run' ? INK : WHITE}" stroke="${INK}" stroke-width="1.6"${k === 'empty' ? ' stroke-dasharray="4 3"' : ''}/>`);
+  svg.push(T('t-line', bx + 40, y, t));
 });
-bx = block(2, 'MARK', 'The small signs');
-svg.push(`<circle cx="${r1(bx + 13)}" cy="${rowY(0) - 3.5}" r="3.4" fill="${PAL.user}" stroke="${LINE.user}" stroke-width="0.8"/>`, T('t-line', bx + 36, rowY(0), 'An actor acts on this node directly'));
-svg.push(`<circle cx="${r1(bx + 13)}" cy="${rowY(1) - 3.5}" r="7.5" fill="${INK}"/>`, T('t-delta-s', bx + 13, rowY(1) - 0.2, 'Δ', ' text-anchor="middle"'), T('t-line', bx + 36, rowY(1), 'Changed since v7: proposed, not ruled'));
-svg.push(`<line x1="${r1(bx)}" y1="${rowY(2) - 3.5}" x2="${r1(bx + 26)}" y2="${rowY(2) - 3.5}" stroke="${INK}" stroke-width="1.1" stroke-dasharray="5 4"/>`, T('t-line', bx + 36, rowY(2), 'A call over the network'));
-svg.push(`<line x1="${r1(bx)}" y1="${rowY(3) - 3.5}" x2="${r1(bx + 26)}" y2="${rowY(3) - 3.5}" stroke="${INK}" stroke-width="1.1" stroke-dasharray="2 3.5"/>`, T('t-line', bx + 36, rowY(3), 'Embedded, or a file carried by hand'));
+bx = block(2, 'LINE', 'What is drawn, and what waits');
+svg.push(`<line x1="${r1(bx)}" y1="${legRow(0) - 4}" x2="${r1(bx + 28)}" y2="${legRow(0) - 4}" stroke="${INK}" stroke-width="3.2"/>`, T('t-line', bx + 40, legRow(0), 'Into or out of an output, or up from below ground'));
+svg.push(`<line x1="${r1(bx)}" y1="${legRow(1) - 4}" x2="${r1(bx + 28)}" y2="${legRow(1) - 4}" stroke="${INK}" stroke-width="1.3"/>`, T('t-line', bx + 40, legRow(1), 'Every other connection: point at a node to see its own'));
+svg.push(`<rect x="${r1(bx)}" y="${legRow(2) - 11}" width="28" height="14" rx="7" fill="none" stroke="${INK}" stroke-width="1.6"/>`, T('t-line', bx + 40, legRow(2), 'Three states of one composition, connected as one'));
+svg.push(`<circle cx="${r1(bx + 14)}" cy="${legRow(3) - 4}" r="8" fill="${INK}"/>`, T('t-delta-s', bx + 14, legRow(3) - 0.4, 'Δ', ' text-anchor="middle"'), T('t-line', bx + 40, legRow(3), 'Changed since v7: proposed, not ruled'));
 bx = block(3, 'RUNS ON', 'The line at the foot of each node');
 ov.deployment.runtimes.forEach((r, k) => {
-  const cx0 = bx + (k % 2) * (blockW / 2 - 12), y = rowY(Math.floor(k / 2));
-  svg.push(`<rect x="${r1(cx0)}" y="${y - 10}" width="13" height="13" fill="${r.color}" stroke="${INK}" stroke-width="0.8"/>`);
-  svg.push(T('t-line', cx0 + 22, y, r.short));
+  const cx0 = bx + (k % 2) * (blockW / 2 - 14), y = legRow(Math.floor(k / 2));
+  svg.push(`<rect x="${r1(cx0)}" y="${y - 11}" width="14" height="14" fill="${r.color}" stroke="${INK}" stroke-width="0.8"/>`);
+  svg.push(T('t-line', cx0 + 24, y, r.short));
 });
-svg.push(T('t-reg', LEFT, legY + 164, `${v7.meta.source.toUpperCase()} · DATA: SECTION DATA V7 · OVERLAY ${ov.meta.written} · NOTHING HERE IS RULED`));
-svg.push(T('t-reg', W - LEFT, legY + 164, v7.meta.title, ' text-anchor="end"'));
-const H = legY + 182;
+svg.push(T('t-reg', LEFT, legY + 178, `${v7.meta.source.toUpperCase()} · DATA: SECTION DATA V7 · OVERLAY ${ov.meta.written} · NOTHING HERE IS RULED`));
+svg.push(T('t-reg', W - LEFT, legY + 178, v7.meta.title, ' text-anchor="end"'));
+const H = legY + 196;
 
 // ------------------------------------------------------------- page
 const data = {
@@ -486,7 +547,7 @@ const data = {
 const trackCss = v7.cross_sections.map((c) =>
   `svg[data-mode="t-${c.id}"] .track-${c.id}{display:inline}svg[data-mode="t-${c.id}"] .node:not([data-tracks~="${c.id}"]){opacity:.18}svg[data-mode="t-${c.id}"] .reading:not([data-mode="t-${c.id}"]){opacity:.28}`).join('\n');
 const buttons = [
-  ['section', 'Section'],
+  ['section', 'Section'], ['all', 'All connections'],
   ...v7.cross_sections.map((c) => ['t-' + c.id, c.title.charAt(0) + c.title.slice(1).toLowerCase(), PAL[c.color]]),
   ['runs', 'Where it runs'], ['delta', 'Since v7'],
 ].map(([id, t, color]) => `<button type="button" data-mode="${id}"${id === 'section' ? ' aria-pressed="true"' : ''}>${color ? `<i style="background:${color}"></i>` : ''}${esc(t)}</button>`).join('');
@@ -560,20 +621,21 @@ const html = `<!DOCTYPE html>
   main.notes ul { padding-left:18px; }
   main.notes li { margin:8px 0; }
   svg text { font-family:var(--sans); fill:var(--ink); }
-  .t-word { font-size:28px; font-weight:700; letter-spacing:4px; }
+  .t-word { font-size:32px; font-weight:700; letter-spacing:5px; }
   .t-sub { font-size:12px; font-weight:500; letter-spacing:2.4px; }
   .t-reg { font-size:9px; letter-spacing:1.2px; fill:var(--muted); }
-  .t-stagenum { font-size:13.5px; font-weight:700; fill:var(--paper); letter-spacing:.3px; }
-  .t-stage { font-size:24px; font-weight:700; letter-spacing:4px; }
-  .t-he { font-size:13.5px; font-weight:500; }
+  .t-stagenum { font-size:19px; font-weight:700; fill:#fff; }
+  .t-stage { font-size:46px; font-weight:700; letter-spacing:1px; }
+  .t-he { font-size:20px; font-weight:500; }
   .t-he-s { font-size:11.5px; fill:var(--muted); }
   .t-small { font-size:9px; letter-spacing:1.1px; fill:var(--muted); text-transform:uppercase; }
-  .t-band { font-size:12px; font-weight:700; letter-spacing:1.2px; }
-  .t-title { font-size:11.8px; font-weight:600; letter-spacing:.3px; }
-  .t-tag { font-size:9.6px; fill:var(--muted); }
-  .t-outnum { font-size:22px; font-weight:700; fill:var(--paper); }
-  .t-delta { font-size:11.5px; font-weight:700; fill:var(--paper); }
-  .t-delta-s { font-size:9.5px; font-weight:700; fill:var(--paper); }
+  .t-band { font-size:13px; font-weight:700; letter-spacing:1px; }
+  .t-title { font-size:12.6px; font-weight:650; letter-spacing:.25px; }
+  .t-tag { font-size:10px; fill:var(--muted); }
+  .t-tag.on { opacity:.82; }
+  .t-outnum { font-size:26px; font-weight:700; fill:#fff; }
+  .t-delta { font-size:13px; font-weight:700; fill:#fff; }
+  .t-delta-s { font-size:10px; font-weight:700; fill:#fff; }
   .t-read { font-size:9.8px; font-weight:600; letter-spacing:1px; }
   .t-seam { font-size:9px; letter-spacing:.9px; fill:var(--ink); }
   .t-host { font-size:15px; font-weight:600; }
@@ -581,26 +643,33 @@ const html = `<!DOCTYPE html>
   .t-note { font-size:10.5px; fill:var(--muted); }
   .node, .host, .reading { cursor:pointer; outline-offset:3px; }
   .node:focus:not(:focus-visible), .host:focus:not(:focus-visible), .reading:focus:not(:focus-visible) { outline:none; }
-  .edge { opacity:.5; transition:opacity .18s cubic-bezier(.2,.8,.2,1); }
-  .edge.major { opacity:.85; }
-  .halo { paint-order:stroke; stroke-width:5px; stroke-linejoin:round; }
+  .edge { opacity:0; pointer-events:none; transition:opacity .18s cubic-bezier(.2,.8,.2,1); }
+  .edge.major { opacity:1; }
+  .halo { paint-order:stroke; stroke:#fff; stroke-width:5px; stroke-linejoin:round; }
+  .group { transition:opacity .18s; }
   .node, .host, .seam, .reading { transition:opacity .18s cubic-bezier(.2,.8,.2,1); }
   .track, .f-rt { display:none; }
   .reading:hover line { stroke-width:2; }
-  svg[data-mode^="t-"] .edge { opacity:.08; }
+  svg[data-mode="all"] .edge { opacity:.9; }
+  svg[data-mode^="t-"] .edge { opacity:0; }
+  svg[data-mode^="t-"] .edge.major { opacity:.1; }
   svg[data-mode="runs"] .f-rt { display:inline; }
   svg[data-mode="runs"] .f-law { display:none; }
-  svg[data-mode="runs"] .edge { opacity:.14; }
+  svg[data-mode="runs"] .edge.major { opacity:.22; }
+  svg[data-mode="runs"] .node.solid text { fill:var(--ink) !important; }
   svg[data-mode="delta"] .node:not(.delta) { opacity:.18; }
-  svg[data-mode="delta"] .edge { opacity:.06; }
+  svg[data-mode="delta"] .edge.major { opacity:.08; }
   svg[data-mode="delta"] .edge.ghost { opacity:1; }
+  svg[data-mode="delta"] .group, svg[data-mode^="t-"] .group { opacity:.2; }
   ${trackCss}
-  svg.focus .edge { opacity:.06; }
-  svg.focus .edge.hl { opacity:1; stroke-width:2.4; }
+  svg.focus .edge { opacity:0; }
+  svg.focus .edge.major { opacity:.1; }
+  svg.focus .edge.hl { opacity:1; }
+  svg.focus .edge.hl:not(.major) { stroke-width:2; }
   svg[data-mode^="t-"] .axis, svg[data-mode="delta"] .axis { opacity:.2; }
   svg.focus .node:not(.hl) { opacity:.25; }
   svg.hostfocus .node:not(.hl) { opacity:.18; }
-  svg.hostfocus .edge { opacity:.06; }
+  svg.hostfocus .edge.major { opacity:.08; }
   svg.hostfocus .host:not(.hl) { opacity:.3; }
   svg.hostfocus .seam:not(.hl) { opacity:.12; }
   svg.hostfocus .f-rt { display:inline; }
@@ -623,7 +692,7 @@ const html = `<!DOCTYPE html>
 </div>
 <main class="notes">
   <h2>Reading the sheet</h2>
-  <p>Columns are the four stages; rows are the six bands. A frame takes the colour of whoever authored it, and an arrow the colour of whoever delivers. Boxes hold, rounded frames run, numbered circles are the eight outputs. The small line at the foot of each node says where that part physically runs; the two rows under the readings show those places and how they connect. Point at a node to see only its own connections, and select it for what it holds, receives and delivers. The row of readings at the top, or the six lines under the section, switch to one track at a time, to where it runs, or to what changed since v7.</p>
+  <p>Columns are the four stages; rows are the six bands. The sheet is drawn as a section. The eight outputs sit on one ground line. What runs stands above it as solid blocks, what is held is outlined, and the external band lies below ground. Colour is the actor: who authored a node, who delivers an arrow. Only the hand-offs into and out of the outputs, and what rises from below ground, are drawn at first; point at a node to see all of its own connections, select it for what it holds, receives and delivers, or switch to All connections. The small line at the foot of each node says where that part physically runs; the two rows under the readings show those places and how they connect. The row of readings at the top, or the six lines under the section, switch to one track at a time, to where it runs, or to what changed since v7.</p>
   <h2>What the check found</h2>
   <p>${esc(ov.audit.result)}</p>
   ${changeHtml}
@@ -672,7 +741,7 @@ function focusNode(id) {
   sheet.querySelectorAll('.hl').forEach(e => e.classList.remove('hl'));
   if (!id) return;
   const keep = new Set([id]);
-  sheet.querySelectorAll('.edge').forEach(e => { if (e.dataset.s === id || e.dataset.t === id) { e.classList.add('hl'); keep.add(e.dataset.s); keep.add(e.dataset.t); } });
+  sheet.querySelectorAll('.edge').forEach(e => { const all = (e.dataset.s + ' ' + e.dataset.t).split(' '); if (all.includes(id)) { e.classList.add('hl'); all.forEach(k => keep.add(k)); } });
   sheet.querySelectorAll('.node').forEach(g => { if (keep.has(g.dataset.id)) g.classList.add('hl'); });
 }
 function focusHost(id) {
