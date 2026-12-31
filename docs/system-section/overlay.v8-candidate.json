@@ -626,9 +626,9 @@
         "title": "GitHub Actions",
         "name": "research batch",
         "lines": [
-          "Manual runs only · scripts/research",
+          "Manual runs · scripts/research",
           "E2 translation · E3 Evolve replay",
-          "Exports to the research-data branch"
+          "Exports to research-data branch"
         ],
         "runtimes": [],
         "source": [
