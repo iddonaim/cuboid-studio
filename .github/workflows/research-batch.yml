@@ -185,8 +185,11 @@ jobs:
             # First use: an orphan branch that carries only research-data/ files.
             git worktree add --orphan -b research-data "$WT"
           fi
-          rm -rf "$WT/$SRC"
+          # Replace the export's own files and nothing else: reports and
+          # other files derived from the batch live in the same folder
+          # (research:analyze and the like) and must survive a re-export.
           mkdir -p "$WT/$SRC"
+          rm -f "$WT/$SRC/$BATCH.jsonl" "$WT/$SRC/$BATCH.jsonl.gz" "$WT/$SRC/$BATCH.csv"
           cp "$SRC/$BATCH.jsonl.gz" "$SRC/$BATCH.csv" "$WT/$SRC/"
           cd "$WT"
           git add -A "$SRC"
