@@ -14,7 +14,7 @@ function record(o: {
   return {
     docId: `t__E2__translation__${o.meme}__m__cell-${o.cell}${o.cell === 'c' ? `__p${o.pin}` : ''}__r${o.replicate}`,
     recordId: `${o.meme}-${o.cell}-${o.pin}-${o.replicate}`,
-    batchId: 't', baselineTag: 'TEST', memeId: o.meme, language: 'latin',
+    batchId: 't', baselineTag: 'TEST', memeId: o.meme, memeContentHash: null, language: 'latin',
     cell: o.cell, pin: o.pin, replicate: o.replicate,
     frozenFrom: o.cell === 'c' ? `${o.meme}-a-${o.pin}-${o.pin}` : null,
     targetCube: null, compositionRef: null,

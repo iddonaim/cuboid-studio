@@ -25,6 +25,8 @@ export interface ExportedTranslation {
   batchId: string;
   baselineTag: string;
   memeId: string;
+  /** sha256 over the meme document's stored fields at run time. */
+  memeContentHash: string | null;
   language: string | null;
   /** "a": both passes live in one call. "c": Pass 1 frozen from an (a) record. */
   cell: 'a' | 'c';
@@ -89,6 +91,7 @@ export function parseExportLines(batchId: string, lines: string[]): Pick<BatchEx
       batchId: String(r.batch_id),
       baselineTag: String(r.baseline_tag ?? ''),
       memeId: String(p.meme_id),
+      memeContentHash: typeof p.meme_content_hash === 'string' ? p.meme_content_hash : null,
       language: p.language ?? null,
       cell,
       pin: cell === 'a' ? replicate : Number(pinText),
@@ -128,6 +131,21 @@ export function loadExportBytes(dataDir: string, batchId: string, repoRoot: stri
     `No export for ${batchId}: looked for ${file} and for ${inRepo} on the research-data branch. ` +
     `Pass --data-dir <folder holding ${batchId}/${batchId}.jsonl.gz>.`,
   );
+}
+
+/** A derived text file kept beside the export (a CSV, a meta file): from the
+ *  working copy when it is there, else from the research-data branch. */
+export function loadDerivedText(dataDir: string, batchId: string, fileName: string, repoRoot: string): { text: string; source: string } | null {
+  const file = path.join(dataDir, batchId, fileName);
+  if (fs.existsSync(file)) return { text: fs.readFileSync(file, 'utf8'), source: file };
+  const inRepo = `research-data/${batchId}/${fileName}`;
+  for (const ref of ['origin/research-data', 'research-data']) {
+    try {
+      const text = execFileSync('git', ['show', `${ref}:${inRepo}`], { cwd: repoRoot, maxBuffer: 1 << 30, stdio: ['ignore', 'pipe', 'ignore'] }).toString('utf8');
+      return { text, source: `${ref}:${inRepo}` };
+    } catch { /* try the next ref */ }
+  }
+  return null;
 }
 
 export async function readBatchExport(dataDir: string, batchId: string, repoRoot: string): Promise<BatchExport> {

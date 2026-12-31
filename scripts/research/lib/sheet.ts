@@ -153,11 +153,11 @@ ${sheets.join('\n')}
 }
 
 /**
- * HTML → PDF through Chromium (Playwright, already a dev dependency for the
- * e2e suite). Tries the project's own browser first, then a system one named
- * by RESEARCH_CHROMIUM, then the usual pre-installed location.
+ * Chromium through Playwright (already a dev dependency for the e2e suite).
+ * Tries the project's own browser first, then a system one named by
+ * RESEARCH_CHROMIUM, then the usual pre-installed location.
  */
-export async function htmlToPdf(html: string, outFile: string): Promise<void> {
+async function withBrowser<T>(use: (browser: import('@playwright/test').Browser) => Promise<T>): Promise<T> {
   const { chromium } = await import('@playwright/test');
   const candidates: Array<string | undefined> = [undefined, process.env.RESEARCH_CHROMIUM, '/opt/pw-browsers/chromium'];
   let lastError: unknown = null;
@@ -167,22 +167,62 @@ export async function htmlToPdf(html: string, outFile: string): Promise<void> {
     try {
       browser = await chromium.launch(executablePath ? { executablePath } : {});
     } catch (error) { lastError = error; continue; }
-    try {
-      const page = await browser.newPage();
-      const tmp = outFile.replace(/\.pdf$/, '') + '.print.html';
-      fs.writeFileSync(tmp, html);
-      await page.goto('file://' + path.resolve(tmp), { waitUntil: 'load' });
-      await page.evaluate(() => (document as any).fonts.ready);
-      await page.waitForTimeout(300);
-      await page.pdf({ path: outFile, width: `${SHEET.w}mm`, height: `${SHEET.h}mm`, printBackground: true, preferCSSPageSize: true });
-      fs.rmSync(tmp, { force: true });
-      return;
-    } finally {
-      await browser.close();
-    }
+    try { return await use(browser); } finally { await browser.close(); }
   }
   throw new Error(
-    'Could not start Chromium to print the PDF. Install it once with `npx playwright install chromium`, ' +
+    'Could not start Chromium. Install it once with `npx playwright install chromium`, ' +
     `or point RESEARCH_CHROMIUM at a Chromium/Chrome binary. (${lastError instanceof Error ? lastError.message.split('\n')[0] : 'no browser found'})`,
   );
+}
+
+/** HTML → PDF, one PDF page per sheet. */
+export async function htmlToPdf(html: string, outFile: string): Promise<void> {
+  await withBrowser(async (browser) => {
+    const page = await browser.newPage();
+    const tmp = outFile.replace(/\.pdf$/, '') + '.print.html';
+    fs.writeFileSync(tmp, html);
+    try {
+      await page.goto('file://' + path.resolve(tmp), { waitUntil: 'load', timeout: 0 });
+      await page.evaluate(() => (document as any).fonts.ready);
+      await page.waitForTimeout(300);
+      await page.pdf({ path: outFile, width: `${SHEET.w}mm`, height: `${SHEET.h}mm`, printBackground: true, preferCSSPageSize: true, timeout: 0 });
+    } finally {
+      fs.rmSync(tmp, { force: true });
+    }
+  });
+}
+
+/**
+ * Photographs scaled down for print (longest side `maxPx`), as JPEG data
+ * URLs with their pixel size. Done by the browser so no image library is
+ * needed; a full-size meme image is several hundred KB and a sheet shows it
+ * at a few centimetres.
+ */
+export async function downscaleImages(files: string[], maxPx: number): Promise<Array<{ dataUrl: string; width: number; height: number } | null>> {
+  if (files.length === 0) return [];
+  return withBrowser(async (browser) => {
+    const page = await browser.newPage();
+    const out: Array<{ dataUrl: string; width: number; height: number } | null> = [];
+    for (const file of files) {
+      if (!file || !fs.existsSync(file)) { out.push(null); continue; }
+      const ext = path.extname(file).slice(1).toLowerCase();
+      const mime = ext === 'png' ? 'image/png' : ext === 'webp' ? 'image/webp' : ext === 'gif' ? 'image/gif' : 'image/jpeg';
+      const source = `data:${mime};base64,${fs.readFileSync(file).toString('base64')}`;
+      out.push(await page.evaluate(async ({ src, max }) => {
+        const image = new Image();
+        image.src = src;
+        try { await image.decode(); } catch { return null; }
+        const scale = Math.min(1, max / Math.max(image.naturalWidth, image.naturalHeight));
+        const canvas = document.createElement('canvas');
+        canvas.width = Math.max(1, Math.round(image.naturalWidth * scale));
+        canvas.height = Math.max(1, Math.round(image.naturalHeight * scale));
+        const context = canvas.getContext('2d')!;
+        context.fillStyle = '#fff';
+        context.fillRect(0, 0, canvas.width, canvas.height);
+        context.drawImage(image, 0, 0, canvas.width, canvas.height);
+        return { dataUrl: canvas.toDataURL('image/jpeg', 0.82), width: canvas.width, height: canvas.height };
+      }, { src: source, max: maxPx }));
+    }
+    return out;
+  });
 }

@@ -34,6 +34,10 @@ human-initiated step.** (BASELINE-1 ran 2026-10-11/12 — see below and
 | Batch analysis: the numbers + their definitions | `scripts/research/analysis/` (`stats.ts`, `claims.ts`) |
 | Batch analysis: the drawn report | `scripts/research/analysis/report.ts`, `scripts/research/lib/sheet.ts` |
 | Analysis CLI | `scripts/research/analyze.ts` |
+| Meme sidecar CLI (a batch's memes as files) | `scripts/research/memes.ts` |
+| Cuts as geometry: the app's cubes + cut, headless | `scripts/research/cuts/cubes.ts`, `browserShims.ts` |
+| Cuts as geometry: distinct cuts, measures, build CLI | `scripts/research/cuts/distinctCuts.ts`, `measure.ts`, `build.ts` |
+| Cut atlas: renderer, sheets, CLI | `scripts/research/cuts/render.ts`, `atlasSheets.ts`, `atlas.ts` |
 
 ## Commands
 
@@ -72,6 +76,12 @@ npm run test:rules
 # Regenerate a batch's analysis report from its export (no model call, no
 # Firestore; see "Derived outputs" below):
 npm run research:analyze -- --batch e2-base-001
+
+# Build every distinct recorded cut as geometry and measure it, then draw the
+# atlas (see "Cuts as geometry" below; the first is a long run, resumable):
+npm run research:memes -- --batch e2-base-001
+npm run research:cuts  -- --batch e2-base-001
+npm run research:atlas -- --batch e2-base-001
 ```
 
 ## Headless runs (GitHub Actions)
@@ -186,6 +196,62 @@ point.
 A re-export no longer wipes these files: the workflow's export step used to
 delete the whole batch folder before copying the two export files in; it now
 replaces only `<batch_id>.jsonl.gz` and `<batch_id>.csv`.
+
+## Cuts as geometry — exploratory (2026-12-31)
+
+A translation record stores a cutter as numbers; nothing in a batch ever
+built one. These three commands do, without a model call and without touching
+a record.
+
+**Everything here is exploratory.** BASELINE-1 pinned no target cube
+(`target_cube: null` on all 4,950 records), so which cube a cut lands on was
+never declared before the run. The outputs say so on every sheet and in the
+meta file; no analysis may treat a per-cube result as a pre-registered one.
+
+- **`research:cuts`** — for each *distinct* recorded cutter (type,
+  proportions, position, rotation: the only fields the cutting path reads;
+  e2-base-001 has 3,428), on each of the 70 shipped variations, calls the
+  app's own `applyLLMOperator` and measures the result. The cubes come through
+  the app's own loader (`getVariationGeometryAsync`: same GLTF + Draco decode,
+  same scale and placement); `browserShims.ts` supplies the four browser
+  facilities that loader needs and nothing geometric. There is no second
+  implementation of the cut. About two hours on four cores for BASELINE-1;
+  it is resumable (finished cuts are cached under `.research-cache/`, keyed by
+  a fingerprint of the models and the cutting code). Writes:
+  - `<batch>-cuts.csv` — one row per distinct cut: its ten numbers, how many
+    records and memes produced it, and a summary over the 70 cubes;
+  - `<batch>-cut-measurements.csv` — one row per cut per cube: material
+    before, material removed, share removed, and `outcome`
+    (`miss` = removes under 0.1% of the cube, `near_total` = 95% or more,
+    `partial`, or `csg_error` when the app's subtraction threw);
+  - `<batch>-record-cuts.csv` — which record made which cut;
+  - `<batch>-cuts.meta.json` — definitions, the export's sha256, the geometry
+    fingerprint, each cube's volume, and the totals counted two ways: each
+    distinct cutter once, and each record's cutter once (BASELINE-1: 7.3% and
+    7.7% of cut cubes miss).
+- **`research:memes`** — the batch's memes as files in
+  `research-data/<batch>-memes/` (image as stored + `memes-all.json`), read
+  through the harness corpus loader, each checked against the content hash on
+  the records. The atlas shows them. Run it before `research:atlas` on a fresh
+  checkout: only five of the 45 images are committed to `research-data`.
+- **`research:atlas`** — `<batch>-cut-atlas.pdf`: how to read a picture and
+  how many cuts miss; the 70 cubes; then two sheets per meme — its ten
+  readings by eleven translations on one reference cube, and its most recorded
+  cut on all 70 cubes with how far the removed share moves from one
+  translation to the next and from one cube to the next. Pictures are drawn by
+  a small software renderer (`render.ts`) from the mesh the app's cut returns;
+  vermilion marks the cut and nothing else.
+
+Two things worth knowing before reading the numbers:
+
+- **The cubes are shells.** A shipped variation holds 11–15 cm³ of material,
+  not the 74 cm³ of a solid 42 mm block. "Share removed" is a share of that
+  material, so a cutter sitting in the hollow removes nothing — that is what
+  most misses are. The share of a *solid block* the same cutter would take is
+  in `<batch>-cuts.csv` (`block_share`) for comparison.
+- **Volume is measured on the app's own result** (enclosed volume of the mesh
+  `applyLLMOperator` returns). `cuts.test.ts` checks it against an
+  independent point-sampling estimate.
 
 ## Ordered E2 runs — composition, pins, language (BASELINE-1, 2026-10-11)
 

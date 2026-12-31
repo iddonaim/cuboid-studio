@@ -15,6 +15,9 @@
     "research:run": "tsx scripts/research/run.ts",
     "research:export": "tsx scripts/research/export.ts",
     "research:analyze": "tsx scripts/research/analyze.ts",
+    "research:memes": "tsx scripts/research/memes.ts",
+    "research:cuts": "tsx scripts/research/cuts/build.ts",
+    "research:atlas": "tsx scripts/research/cuts/atlas.ts",
     "test:rules": "npx -y firebase-tools emulators:exec --only firestore --project rules-test-research \"vitest run scripts/research/rules.emulator.test.ts scripts/research/batchRounds.emulator.test.ts\""
   },
   "dependencies": {
