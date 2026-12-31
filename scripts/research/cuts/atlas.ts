@@ -175,12 +175,17 @@ async function main(): Promise<void> {
   };
 
   // --- overall numbers (front sheet) ----------------------------------------
-  const overall = { cuts: 0, pairs: 0, miss: 0, partial: 0, nearTotal: 0, csgError: 0, cutsMissingEvery: 0, cutsMissingSome: 0 };
+  const overall = { cuts: 0, pairs: 0, miss: 0, partial: 0, nearTotal: 0, csgError: 0, cutsMissingEvery: 0, cutsMissingSome: 0, recordPairs: 0, recordMiss: 0, recordsMissingSome: 0 };
   const histogram = new Array<number>(60).fill(0); // 0–30% in half-point bins
   const missByCube = new Array<number>(variationIds.length).fill(0);
   const byType = new Map<string, { pairs: number; miss: number; cuts: number }>();
   const typeOfCut = new Map<string, string>();
-  for (const r of exported.records) typeOfCut.set(cutIdOf(cutOf(r)), r.pass2.cutter.type);
+  const recordsOfCut = new Map<string, number>();
+  for (const r of exported.records) {
+    const id = cutIdOf(cutOf(r));
+    typeOfCut.set(id, r.pass2.cutter.type);
+    recordsOfCut.set(id, (recordsOfCut.get(id) ?? 0) + 1);
+  }
   const allShares: number[] = [];
   for (const cutId of [...allCutIds].sort()) {
     const result = results.get(cutId);
@@ -204,6 +209,10 @@ async function main(): Promise<void> {
     byType.set(type, t);
     if (misses === result.cubes.length) overall.cutsMissingEvery += 1;
     if (misses > 0) overall.cutsMissingSome += 1;
+    const recorded = recordsOfCut.get(cutId) ?? 0;
+    overall.recordPairs += result.cubes.length * recorded;
+    overall.recordMiss += misses * recorded;
+    if (misses > 0) overall.recordsMissingSome += recorded;
   }
 
   // Reference cube for the reading sheets: the variation whose miss rate is

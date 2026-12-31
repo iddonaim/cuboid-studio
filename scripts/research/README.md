@@ -226,11 +226,14 @@ meta file; no analysis may treat a per-cube result as a pre-registered one.
     `partial`, or `csg_error` when the app's subtraction threw);
   - `<batch>-record-cuts.csv` — which record made which cut;
   - `<batch>-cuts.meta.json` — definitions, the export's sha256, the geometry
-    fingerprint, each cube's volume, the totals.
+    fingerprint, each cube's volume, and the totals counted two ways: each
+    distinct cutter once, and each record's cutter once (BASELINE-1: 7.3% and
+    7.7% of cut cubes miss).
 - **`research:memes`** — the batch's memes as files in
   `research-data/<batch>-memes/` (image as stored + `memes-all.json`), read
   through the harness corpus loader, each checked against the content hash on
-  the records. The atlas shows them; the folder sits beside the batch folder.
+  the records. The atlas shows them. Run it before `research:atlas` on a fresh
+  checkout: only five of the 45 images are committed to `research-data`.
 - **`research:atlas`** — `<batch>-cut-atlas.pdf`: how to read a picture and
   how many cuts miss; the 70 cubes; then two sheets per meme — its ten
   readings by eleven translations on one reference cube, and its most recorded

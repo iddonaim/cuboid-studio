@@ -365,13 +365,28 @@ beside the export:
 - **Cuts as geometry (exploratory)** — `npm run research:cuts` builds every
   distinct recorded cutter (3,428) on all 70 variations with the app's own
   `applyLLMOperator` and measures it; `npm run research:atlas` draws the
-  result as `e2-base-001-cut-atlas.pdf`, organised by meme, with the
-  measurements in three CSVs beside it. Exploratory because BASELINE-1 pinned
-  no target cube.
-  The shipped cubes are thin shells (11–15 cm³ of material in a 74 cm³
-  envelope), which is why a cutter placed near the middle so often meets
-  nothing. `npm run research:memes` keeps the batch's 45 meme images beside it
-  (`research-data/e2-base-001-memes/`), each checked against the records.
+  result as `e2-base-001-cut-atlas.pdf` (92 A3 sheets, organised by meme),
+  with the measurements in three CSVs beside it in
+  `research-data/e2-base-001/`. Exploratory because BASELINE-1 pinned no
+  target cube.
+  - **How many miss (built 2026-12-31):** of 239,960 cut cubes (3,428 cutters
+    × 70 cubes), 17,636 miss — 7.3% remove under 0.1% of the cube. Counted per
+    record instead (4,950 × 70) it is 7.7%, and 1,745 records carry a cutter
+    that misses at least one cube. One cutter misses all 70. None removes
+    nearly all (≥ 95%); no subtraction errors. The median cut removes 3.6% of
+    a cube's material. Misses run from 1.7% of cutters (v-17) to 24.7%
+    (v-43) by cube, and from 0% to 28% by meme; spheres (16.5%) and cylinders
+    (28.9%) miss far more than tapers (6.7%) and boxes (1.0%).
+  - The shipped cubes are thin shells (11–15 cm³ of material in a 74 cm³
+    envelope), which is why a cutter placed near the middle so often meets
+    nothing. "Share removed" is a share of that material, not of a solid
+    block.
+  - The atlas's reading sheets use one reference cube, v-54 (the variation
+    with the median miss rate), chosen by that rule after the run.
+  - `npm run research:memes` fetches the batch's 45 meme images (each checked
+    against the records' content hash) for the atlas. Only the earlier five
+    are committed to `research-data/e2-base-001-memes/`; the atlas embeds all
+    45 at reduced size.
 
 ---
 

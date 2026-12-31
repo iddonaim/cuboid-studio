@@ -162,7 +162,13 @@ export function writeOutputs(args: {
     'cut_id', 'variation', 'volume_before_mm3', 'volume_removed_mm3', 'share_removed', 'cut_surface_triangles', 'outcome',
   ])];
 
-  const summary = { cuts: cuts.length, pairs: 0, miss: 0, partial: 0, near_total: 0, csg_error: 0, cuts_missing_every_cube: 0, cuts_missing_some_cube: 0 };
+  // Two ways to count: each distinct cutter once (pairs, miss), and each record's
+  // cutter once (record_pairs, record_miss) — a cutter recorded by 40 records counts 40 times.
+  const summary = {
+    cuts: cuts.length, pairs: 0, miss: 0, partial: 0, near_total: 0, csg_error: 0,
+    cuts_missing_every_cube: 0, cuts_missing_some_cube: 0,
+    records: 0, record_pairs: 0, record_miss: 0, records_missing_some_cube: 0,
+  };
 
   for (const cut of cuts) {
     const result = results.get(cut.cutId);
@@ -195,6 +201,10 @@ export function writeOutputs(args: {
     summary.csg_error += counts.csg_error;
     if (counts.miss === shares.length) summary.cuts_missing_every_cube += 1;
     if (counts.miss > 0) summary.cuts_missing_some_cube += 1;
+    summary.records += cut.docIds.length;
+    summary.record_pairs += shares.length * cut.docIds.length;
+    summary.record_miss += counts.miss * cut.docIds.length;
+    if (counts.miss > 0) summary.records_missing_some_cube += cut.docIds.length;
   }
 
   const recordRows: string[] = [csvLine(['doc_id', 'record_id', 'meme_id', 'cell', 'pin', 'replicate', 'cut_id'])];
@@ -324,6 +334,7 @@ async function main(): Promise<void> {
   console.log(`  near-total (removes ≥ ${NEAR_TOTAL_FROM * 100}%): ${s.near_total} (${(100 * s.near_total / s.pairs).toFixed(1)}%)`);
   console.log(`  subtraction errors: ${s.csg_error}`);
   console.log(`  cuts that miss every cube: ${s.cuts_missing_every_cube}; cuts that miss at least one: ${s.cuts_missing_some_cube}`);
+  console.log(`  counted per record (${s.records} records × ${cubes.variations.length} cubes): ${s.record_miss} of ${s.record_pairs} miss (${(100 * s.record_miss / s.record_pairs).toFixed(1)}%); records whose cut misses at least one cube: ${s.records_missing_some_cube}`);
   for (const file of [written.cuts, written.measurements, written.recordCuts, written.meta]) console.log(`wrote ${path.relative(REPO_ROOT, file)}`);
 }
 

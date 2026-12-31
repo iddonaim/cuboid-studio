@@ -58,7 +58,7 @@ export interface AtlasData {
   totalMemes: number;
   partial: boolean;
   referenceId: string;
-  overall: { cuts: number; pairs: number; miss: number; partial: number; nearTotal: number; csgError: number; cutsMissingEvery: number; cutsMissingSome: number };
+  overall: { cuts: number; pairs: number; miss: number; partial: number; nearTotal: number; csgError: number; cutsMissingEvery: number; cutsMissingSome: number; recordPairs: number; recordMiss: number; recordsMissingSome: number };
   histogram: number[];
   medianShareAll: number;
   byType: Array<{ type: string; pairs: number; miss: number; cuts: number }>;
@@ -191,6 +191,12 @@ function frontSheet(d: AtlasData, meta: (title: string, subtitle: string) => She
     });
     y += 5;
     s += text(ax, y, `miss: under ${MISS_BELOW * 100}% of the cube's material · nearly all: ${NEAR_TOTAL_FROM * 100}% or more · subtraction errors: ${o.csgError}`, { size: 6.8, fill: TEXT_2 });
+    if (o.recordPairs > 0) {
+      y += 4;
+      s += text(ax, y, `Counted per record instead (${num(d.records)} records, each cutter as often as it was recorded): ${pct(o.recordMiss / o.recordPairs)} miss.`, { size: 6.8, fill: TEXT_2 });
+      y += 3.4;
+      s += text(ax, y, `${num(o.recordsMissingSome)} of the ${num(d.records)} records have a cutter that misses at least one of the 70 cubes.`, { size: 6.8, fill: TEXT_2 });
+    }
 
     y += 12;
     s += line(ax, y - 6, ax + aw, y - 6, HAIR, 0.25);
